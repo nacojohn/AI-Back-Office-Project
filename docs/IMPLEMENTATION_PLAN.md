@@ -13,7 +13,7 @@ Last updated: Dec 10, 2026
 | 0. Skeleton | Done | `main` · 59cda60 |
 | UI flow (static screens from the design) | Done | `dev` · b47cfec |
 | 1. Accounts | Done | `dev` · 81327bc |
-| 2. Data in | Next | |
+| 2. Data in | In progress: batch 1, test-data generator | |
 | 3. Module 1: detection | Not started | |
 | 4. Module 2: assistant | Not started | |
 | 5. SOPs linked to flags | Not started | |
@@ -26,7 +26,7 @@ Last updated: Dec 10, 2026
 | **0. Skeleton** | Repo layout; Next.js and FastAPI each run locally; first migration (users, sessions, flags, labels, SOP index and chunks with pgvector, job progress); env examples, lint, format, test runner, CI, `git init` | Both apps start with one command each |
 | **UI flow** | The seven screens from the design as static pages with sample data, linked in the order of the design's user flow. No features | Every screen opens and links to the next |
 | **1. Accounts** | Sign up with invite code, sign in, argon2 password hashes, http-only cookie session, rate limiting, Admin and Staff guards, hand-seeded Admin, Admin password reset; Next.js proxy to FastAPI with the shared secret and the signed-in user | Staff can't reach Admin pages or endpoints |
-| **2. Data in** | Transaction template (open item 1 in ROADMAP.md), upload checks and preview, upload job using the QuickBooks batch endpoint with a progress bar, reset job ("CLEAR"), seeded test-data generator with decoys and answer key, labels upload | Generated data lands in the QuickBooks sandbox and can be read back through change data capture |
+| **2. Data in** | Transaction template (open item 1 in ROADMAP.md), upload checks and preview, upload job using the QuickBooks batch endpoint with a progress bar, reset job ("CLEAR"), seeded test-data generator with decoys and answer key ([generator.md](generator.md)), labels upload | Generated data lands in the QuickBooks sandbox and can be read back through change data capture |
 | **3. Module 1: detection** | Database cache sync, the 11 checks, `flags` table, skipping repeat flags, flags inbox with related records side by side, confirm or dismiss | Accuracy report on months 13 to 18 |
 | **4. Module 2: assistant** | 15 to 25 SOPs written to match the detector's limits, Drive loader for Docs, PDF and DOCX, index rebuilt and swapped in only when complete, encoder setting, streamed answers with citations and refusals, onboarding checklist | Grounding and refusal scores on the 40-question set |
 | **5. SOPs linked to flags** | Flag explanations cite the SOP section they break (cached); "What should I do?"; draft follow-up email | Every flag type has an SOP citation |

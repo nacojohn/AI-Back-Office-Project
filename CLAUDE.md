@@ -1,6 +1,7 @@
 ## Project Specifications & Roadmap
 - Product features, architecture, and roadmap milestones are documented in `docs/ROADMAP.md`
 - Build phases, current status and technical decisions: `docs/IMPLEMENTATION_PLAN.md`. Update its Status table when a phase is finished
+- Test-data generator (Phase 2): `docs/generator.md`. Its people, approval, budget and payroll rules must match the SOPs written in Phase 4
 - Screen designs: Claude Design artifact "AI Back Office screens and flows" (slug 1e8828a3-8e9b-4efe-91b9-c4be54892253), screens 1-7 plus a user flow
 
 ## Layout
@@ -12,6 +13,7 @@
 - Web: `npm run dev:web`, `npm run lint:web`, `npm run build:web` (from repo root); `npm run test -w @back-office/web` (vitest; DB tests use apps/web/.env and clean up after themselves)
 - Seed or reset the Admin: `npm run seed:admin -w @back-office/web -- --email ... --name "..."`
 - API (in `services/api`): `uv run uvicorn app.main:app --reload --port 8080`, `uv run pytest`, `uv run ruff check .`, `uv run ruff format .`, `uv run alembic upgrade head`
+- Test data (in `tools/generator`, its own uv project): `uv run python -m generator [--seed 42] [--out output]`, `uv run pytest` (`GENERATOR_SEED` picks another seed), `uv run ruff check .`
 
 ## Databases
 - Neon project `weathered-dawn-56655481`: branch `dev` for local work, `production` (default) for deploys
