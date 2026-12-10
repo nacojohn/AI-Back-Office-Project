@@ -13,7 +13,7 @@ Last updated: Dec 10, 2026
 | 0. Skeleton | Done | `main` · 59cda60 |
 | UI flow (static screens from the design) | Done | `dev` · b47cfec |
 | 1. Accounts | Done | `dev` · 81327bc |
-| 2. Data in | In progress: generator and upload checks done; QuickBooks connection next ([upload.md](upload.md)) | |
+| 2. Data in | In progress: generator, upload checks and QuickBooks connection done; writing next ([upload.md](upload.md)) | |
 | 3. Module 1: detection | Not started | |
 | 4. Module 2: assistant | Not started | |
 | 5. SOPs linked to flags | Not started | |
@@ -46,6 +46,7 @@ Each finished phase or batch has automated tests for its "done when" condition.
 | 1. Accounts | `apps/web/tests/crypto.test.ts` (hashing, tokens); `accounts.db.test.ts` (sign-in, lockout, invites, sessions, reset; Neon dev branch); `access.test.ts` (Staff refused by Admin pages and Admin actions); `proxy.test.ts` (proxy adds the secret and user, ignores browser-sent identity, stays on the backend host); `services/api/tests/test_security.py` and `test_access.py` (`require_admin` refuses Staff; every route except `/health` rejects a wrong secret) |
 | 2, batch 1: generator | `tools/generator/tests/test_generator.py`: format, rules, budgets, payroll, answer key, repeatability |
 | 2a. Upload checks | `services/api/tests/test_uploads.py`: every Column Guide rule, warnings, repeats, file problems, the generator's file passes, endpoint is Admin-only with a 4 MB cap; `apps/web/tests/upload.test.ts`: precheck, request, error messages, template download |
+| 2b. QuickBooks connection | `services/api/tests/test_qbo.py` (fake Intuit, SQLite): pacing, 429/503 retries, one refresh on 401, no retry of failed writes, paging, OAuth requests, tokens stored encrypted and rotated, revoked or re-keyed connections, setup creates once and reuses, refuses a wrong account type, endpoints Admin-only; `apps/web/tests/qbo.test.ts`: state cookie, state mismatch refused, Staff refused, redirect only to Intuit, code sent to FastAPI |
 
 ### Needed before each phase
 
@@ -65,6 +66,7 @@ Each finished phase or batch has automated tests for its "done when" condition.
 | Cloud Run jobs | Same image as the service, `python -m app.jobs <kind>` | One Dockerfile for the service and every job |
 | Databases | Neon project `weathered-dawn-56655481`: branch `dev` for local work, `production` for deploys | No local Postgres needed; pgvector included; branches can be reset |
 | Login | Built in Next.js; Neon over HTTP (`@neondatabase/serverless`); argon2id (`@node-rs/argon2`) | ROADMAP.md puts sessions in Next.js; both libraries run on Vercel and on this Windows machine |
+| QuickBooks tokens | Fernet-encrypted in one `qbo_connection` row (`QBO_TOKEN_KEY`); OAuth state in a Next.js cookie | The refresh token rotates and must be saved by whichever process refreshes; Next.js owns the browser, FastAPI owns Intuit |
 | Local Python driver | `postgresql+pg8000://` in `services/api/.env`; Cloud Run keeps psycopg | Windows Smart App Control blocks psycopg's compiled library on this machine |
 | Redirects after streaming | Accept a 200 with a client-side redirect when a session check fails mid-render | Next.js `cacheComponents` streams pages; no protected content is sent |
 

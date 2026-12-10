@@ -1,6 +1,7 @@
 import { type NextRequest } from "next/server";
 
 import { getCurrentUser } from "@/lib/auth/session";
+import { BackendNotConfigured, backendHeaders, backendUrl } from "@/lib/backend";
 
 /** Forwards a browser request to the Cloud Run backend with the shared secret and
  *  the signed-in user attached. The browser never talks to Cloud Run directly. */
@@ -8,21 +9,17 @@ async function forward(request: NextRequest, ctx: RouteContext<"/api/backend/[..
   const user = await getCurrentUser();
   if (!user) return Response.json({ detail: "Unauthorized" }, { status: 401 });
 
-  const backend = process.env.BACKEND_URL;
-  const secret = process.env.INTERNAL_SECRET;
-  if (!backend || !secret) {
-    return Response.json({ detail: "Backend is not configured" }, { status: 500 });
-  }
-
   const { path } = await ctx.params;
-  const target = new URL(path.map(encodeURIComponent).join("/"), backend.endsWith("/") ? backend : `${backend}/`);
+  let target: URL;
+  try {
+    target = backendUrl(path.map(encodeURIComponent).join("/"));
+  } catch (e) {
+    if (e instanceof BackendNotConfigured) return Response.json({ detail: e.message }, { status: 500 });
+    throw e;
+  }
   target.search = request.nextUrl.search;
 
-  const headers = new Headers({
-    "X-Internal-Secret": secret,
-    "X-User-Id": user.id,
-    "X-User-Access": user.access,
-  });
+  const headers = backendHeaders(user);
   const contentType = request.headers.get("content-type");
   if (contentType) headers.set("content-type", contentType);
 

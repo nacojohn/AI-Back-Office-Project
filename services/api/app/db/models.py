@@ -13,6 +13,7 @@ from sqlalchemy import (
     ForeignKey,
     Identity,
     Integer,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -141,6 +142,30 @@ class SopChunk(Base):
     section: Mapped[str | None] = mapped_column(String(255))
     content: Mapped[str] = mapped_column(Text)
     embedding: Mapped[list[float]] = mapped_column(Vector(EMBEDDING_DIM))
+
+
+class QboConnection(Base):
+    """The one QuickBooks company the app is connected to (docs/upload.md, batch 2b).
+    Tokens are Fernet-encrypted with QBO_TOKEN_KEY. The refresh token rotates, so the
+    newest one is always saved."""
+
+    __tablename__ = "qbo_connection"
+
+    id: Mapped[int] = mapped_column(SmallInteger, primary_key=True, default=1)  # always 1
+    realm_id: Mapped[str] = mapped_column(String(32))
+    company_name: Mapped[str] = mapped_column(String(255), server_default="")
+    environment: Mapped[str] = mapped_column(String(16))  # sandbox | production
+    access_token: Mapped[str] = mapped_column(Text)  # encrypted
+    access_token_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    refresh_token: Mapped[str] = mapped_column(Text)  # encrypted
+    refresh_token_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    connected_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    connected_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
 
 
 class Job(Base):

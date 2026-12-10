@@ -40,3 +40,10 @@ def get_db() -> Iterator[Session]:
         yield session
     finally:
         session.close()
+
+
+@lru_cache
+def get_sessions() -> sessionmaker[Session]:
+    """A session factory, for code that opens its own short transactions (token refresh,
+    background jobs)."""
+    return sessionmaker(bind=get_engine())

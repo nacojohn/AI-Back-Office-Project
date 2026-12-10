@@ -57,7 +57,21 @@ The Column Guide in `templates/Transaction Upload Template.xlsx` is the rule boo
 
 **Status:** 2a is done. The generator's file (4,719 rows) passes with 0 errors and 0 repeats; its 10 warnings are the planted payments with no bill.
 
-## Writing (2b, 2c)
+## QuickBooks connection (2b)
+
+- **Connect.** "Connect QuickBooks" on the Admin page opens `/api/qbo/connect`, which makes a random state, keeps it in an http-only cookie (`bo_qbo_state`, 10 minutes, path `/api/qbo`) and sends the Admin to Intuit. Intuit returns to `/api/qbo/callback` (`QBO_REDIRECT_URI`); the state must match the cookie, then FastAPI swaps the code for tokens (`POST /qbo/connect`). Only Admins can start or finish it.
+- **Tokens.** The access token (1 hour) and refresh token (about 100 days, rotating) are Fernet-encrypted with `QBO_TOKEN_KEY` in the one `qbo_connection` row, with the company ID and name. A token is refreshed 5 minutes before it expires, or once after a 401, under a row lock so two workers never spend the same refresh token. If Intuit refuses the refresh token, the Admin is asked to connect again. "Disconnect" revokes the tokens at Intuit and deletes the row.
+- **Client** (`app/qbo/client.py`). Paced to 450 requests and 36 batch requests a minute (Intuit's limits are 500 and 40). 429 and 503 are retried with backoff, honoring `Retry-After`; other 5xx and network errors are retried for reads only, because a write may have landed. Intuit's fault messages are kept for the failure list.
+- **Setup** (`app/qbo/setup.py`), found by name and created only when missing, so it can run before every upload:
+  - one account per category: Inventory Purchases as Cost of Goods Sold, the other 11 as Expense. An existing account with the same name is reused; one of another type stops setup with a message.
+  - bank account "First Lakes Bank Operating", credit card "First Lakes Business Card", income account "Supply Sales"
+  - service item "Janitorial and Paper Supplies" for invoice lines
+  - every vendor and customer named in the file, created in batches of 30 (used by 2c). QuickBooks names must be unique across vendors, customers and employees; refusals are listed.
+- Connecting runs the account and item setup at once. If it fails, the connection is kept and the upload tries again.
+
+**Status:** 2b is done. Tested against a fake Intuit; the first live connection to the sandbox is made from the Admin page.
+
+## Writing (2c)
 
 - Two passes: Bills, Expenses, Invoices and Deposits first; then BillPayments and Payments, so the records they link to already exist.
 - 30 rows per batch request, paced to 40 batch requests a minute: about 5 minutes for 4,700 rows.

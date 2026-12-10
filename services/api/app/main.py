@@ -1,6 +1,6 @@
 from fastapi import FastAPI
 
-from app.routers import health, uploads
+from app.routers import health, qbo, uploads
 
 app = FastAPI(title="AI Back Office API", version="0.1.0")
 
@@ -9,3 +9,4 @@ app = FastAPI(title="AI Back Office API", version="0.1.0")
 # which verify Intuit's signature instead.
 app.include_router(health.router)
 app.include_router(uploads.router)
+app.include_router(qbo.router)

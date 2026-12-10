@@ -1,9 +1,12 @@
 import { StatusPill } from "@/components/badges";
 import { UsersPanel } from "@/components/admin-users";
+import { QboPanel } from "@/components/qbo-panel";
 import { ResetForm } from "@/components/reset-form";
-import { listOpenInvites, listUsers } from "@/lib/auth/core";
+import { listOpenInvites, listUsers, type User } from "@/lib/auth/core";
 import { requireAdmin } from "@/lib/auth/session";
-import { company, onboarding } from "@/lib/mock-data";
+import { callBackend } from "@/lib/backend";
+import { onboarding } from "@/lib/mock-data";
+import { isConnectResult, type QboStatus } from "@/lib/qbo";
 
 function Panel({ title, badge, action, children }: {
   title: string;
@@ -28,26 +31,27 @@ const encoders = [
   { name: "OpenAI text-embedding-3-small", detail: "Backup · paid per token · spend limit $5 a month", selected: false },
 ];
 
-export default async function AdminPage() {
+/** The QuickBooks connection, or null when the backend can't be reached. */
+async function qboStatus(admin: User): Promise<QboStatus | null> {
+  try {
+    const res = await callBackend(admin, "qbo/status");
+    return res.ok ? ((await res.json()) as QboStatus) : null;
+  } catch {
+    return null;
+  }
+}
+
+export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
   const admin = await requireAdmin();
-  const [users, invites] = await Promise.all([listUsers(), listOpenInvites()]);
+  const { qbo: param } = await searchParams;
+  const result = typeof param === "string" ? param : undefined;
+  const [users, invites, qbo] = await Promise.all([listUsers(), listOpenInvites(), qboStatus(admin)]);
   return (
     <main className="flex min-w-0 max-w-[1180px] flex-1 flex-col gap-5 px-10 py-8">
       <h1 className="font-display text-[30px] font-semibold leading-[38px]">Admin settings</h1>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <Panel title="QuickBooks" badge={<StatusPill>Connected</StatusPill>}>
-          <div className="flex flex-col gap-1.5 text-sm leading-[21px] text-body">
-            <span>{company.name} · sandbox company</span>
-            <span>Last sync {company.lastSync} · {company.transactionCount} transactions</span>
-            <span>Event checks on: Bill, BillPayment, Expense</span>
-            <span className="text-muted">Review is read only. Only Upload and Reset write to QuickBooks.</span>
-          </div>
-          <div className="flex flex-wrap gap-2.5">
-            <button type="button" className="btn-secondary">Sync now</button>
-            <button type="button" className="btn-secondary">Reconnect</button>
-          </div>
-        </Panel>
+        <QboPanel status={qbo} result={isConnectResult(result) ? result : undefined} />
 
         <Panel title="SOP source" badge={<StatusPill>{onboarding.documentCount} documents</StatusPill>}>
           <div className="flex flex-col gap-1.5 text-sm leading-[21px] text-body">
