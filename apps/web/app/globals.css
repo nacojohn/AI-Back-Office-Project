@@ -1,1 +1,77 @@
 @import "tailwindcss";
+
+/* Design tokens from the "AI Back Office screens and flows" design. */
+@theme {
+  --font-sans: var(--font-inter), system-ui, sans-serif;
+  --font-display: var(--font-space-grotesk), system-ui, sans-serif;
+
+  --color-brand: #1e40af;
+  --color-brand-dark: #1e3a8a;
+  --color-brand-50: #eff4ff;
+  --color-brand-100: #e0eaff;
+  --color-brand-light: #93c5fd;
+  --color-navy: #0f1e3d;
+
+  --color-canvas: #f5f6f8;
+  --color-ink: #101828;
+  --color-body: #344054;
+  --color-muted: #475467;
+  --color-line: #e4e7ec;
+  --color-line-soft: #eaecf0;
+  --color-field: #d0d5dd;
+  --color-subtle: #f9fafb;
+
+  --color-danger: #b42318;
+  --color-danger-dark: #912018;
+  --color-danger-bg: #fef3f2;
+  --color-danger-border: #fda29b;
+  --color-warn: #b54708;
+  --color-warn-dark: #93370d;
+  --color-warn-bg: #fff6ed;
+  --color-warn-border: #f9dbaf;
+  --color-ok: #067647;
+  --color-ok-bg: #ecfdf3;
+}
+
+@layer base {
+  body {
+    @apply bg-canvas text-ink font-sans;
+  }
+  a {
+    @apply text-brand hover:text-brand-dark;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-1 outline-brand;
+  }
+}
+
+@layer components {
+  .field {
+    @apply h-11 w-full rounded-lg border border-field bg-white px-3 text-[15px];
+  }
+  .btn-primary {
+    @apply inline-flex h-11 cursor-pointer items-center justify-center rounded-lg bg-brand px-[18px] text-sm font-semibold text-white no-underline hover:bg-brand-dark hover:text-white;
+  }
+  .btn-secondary {
+    @apply inline-flex h-11 cursor-pointer items-center justify-center rounded-lg border border-field bg-white px-4 text-sm font-semibold text-body no-underline hover:bg-subtle hover:text-ink;
+  }
+  .card {
+    @apply rounded-xl border border-line bg-white;
+  }
+  .data-table {
+    @apply w-full border-separate border-spacing-0;
+  }
+  .data-table th,
+  .data-table td {
+    @apply border-b border-line-soft px-3.5 py-3 text-left align-top text-sm;
+  }
+  .data-table thead th {
+    @apply bg-subtle text-xs font-semibold tracking-[0.03em] text-muted;
+  }
+  .data-table tbody tr:last-child > * {
+    @apply border-b-0;
+  }
+  .eyebrow {
+    @apply text-xs font-semibold tracking-[0.04em] text-muted;
+  }
+}
