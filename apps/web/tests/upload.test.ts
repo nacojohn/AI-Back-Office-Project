@@ -2,7 +2,19 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { User } from "@/lib/auth/core";
-import { MAX_UPLOAD_BYTES, checkUpload, describeRepeat, formatBytes, precheck, rowList, type UploadPreview } from "@/lib/upload";
+import {
+  MAX_UPLOAD_BYTES,
+  checkUpload,
+  describeRepeat,
+  formatBytes,
+  getUploadJob,
+  percentDone,
+  precheck,
+  rowList,
+  writeUpload,
+  type UploadJob,
+  type UploadPreview,
+} from "@/lib/upload";
 
 const state = vi.hoisted(() => ({ user: null as User | null }));
 vi.mock("@/lib/auth/session", () => ({ getCurrentUser: async () => state.user }));
@@ -117,5 +129,66 @@ describe("template download", () => {
     expect(res.headers.get("content-disposition")).toContain("Transaction Upload Template.xlsx");
     const bytes = new Uint8Array(await res.arrayBuffer());
     expect([bytes[0], bytes[1]]).toEqual([0x50, 0x4b]); // an .xlsx is a zip file
+  });
+});
+
+describe("writing (batch 2c)", () => {
+  const JOB: UploadJob = {
+    id: "0b8f6a52-1a1e-4f0e-9a51-1c1d2e3f4a5b",
+    status: "running",
+    progress_done: 60,
+    progress_total: 240,
+    message: "Writing rows",
+    result: {},
+    created_at: "2026-12-10T22:00:00+00:00",
+    updated_at: "2026-12-10T22:00:05+00:00",
+  };
+
+  it("sends the same file with the preview's fingerprint and the repeats choice", async () => {
+    const fetchFn = vi.fn<typeof fetch>(async () => Response.json(JOB, { status: 202 }));
+    const f = file("upload.csv");
+    const result = await writeUpload(f, PREVIEW, true, fetchFn);
+    expect(result).toEqual({ ok: true, job: JOB });
+    const [url, init] = fetchFn.mock.calls[0];
+    const sent = new URL(String(url), "http://localhost");
+    expect(sent.pathname).toBe("/api/backend/uploads/write");
+    expect(sent.searchParams.get("sha256")).toBe(PREVIEW.file.sha256);
+    expect(sent.searchParams.get("keep_repeats")).toBe("true");
+    expect(sent.searchParams.get("name")).toBe("upload.csv");
+    expect(init!.method).toBe("POST");
+    expect(init!.body).toBe(f);
+  });
+
+  it("shows the backend's reason when it refuses to start", async () => {
+    const fetchFn = vi.fn<typeof fetch>(async () =>
+      Response.json({ detail: "Another upload is still running. Wait for it to finish." }, { status: 409 }),
+    );
+    expect(await writeUpload(file("upload.csv"), PREVIEW, false, fetchFn)).toEqual({
+      ok: false,
+      error: "Another upload is still running. Wait for it to finish.",
+    });
+    const offline = vi.fn<typeof fetch>(async () => {
+      throw new TypeError("offline");
+    });
+    expect((await writeUpload(file("upload.csv"), PREVIEW, false, offline)).ok).toBe(false);
+  });
+
+  it("reads one job or the latest", async () => {
+    const fetchFn = vi.fn<typeof fetch>(async () => Response.json(JOB));
+    await getUploadJob(JOB.id, fetchFn);
+    await getUploadJob(undefined, fetchFn);
+    expect(fetchFn.mock.calls.map(([u]) => String(u))).toEqual([
+      `/api/backend/uploads/jobs/${JOB.id}`,
+      "/api/backend/uploads/jobs/latest",
+    ]);
+    const none = vi.fn<typeof fetch>(async () => Response.json(null));
+    expect(await getUploadJob(undefined, none)).toBeNull();
+  });
+
+  it("reports progress as a whole percentage", () => {
+    expect(percentDone(JOB)).toBe(25);
+    expect(percentDone({ ...JOB, progress_done: 239 })).toBe(99);
+    expect(percentDone({ ...JOB, status: "done", progress_done: 0 })).toBe(100);
+    expect(percentDone({ ...JOB, progress_total: 0 })).toBe(0);
   });
 });

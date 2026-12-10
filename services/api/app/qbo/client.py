@@ -11,6 +11,7 @@ import random
 import threading
 import time
 from collections.abc import Callable, Iterable, Iterator
+from functools import lru_cache
 from typing import Any
 
 import httpx
@@ -72,6 +73,17 @@ class Pacer:
             self.sleep(start - now)
 
 
+@lru_cache
+def get_http() -> httpx.Client:
+    """One pooled HTTP client for Intuit, shared by requests in this process."""
+    return httpx.Client(follow_redirects=False)
+
+
+def quote(value: str) -> str:
+    """A string literal for a QuickBooks query."""
+    return "'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+
 # Shared by every client in this process, with a margin under Intuit's limits.
 REQUESTS = Pacer(450)
 BATCHES = Pacer(36)
@@ -85,15 +97,15 @@ class QboClient:
         environment: str,
         tokens: TokenProvider,
         *,
-        requests: Pacer = REQUESTS,
-        batches: Pacer = BATCHES,
+        requests: Pacer | None = None,
+        batches: Pacer | None = None,
         sleep: Callable[[float], None] = time.sleep,
     ):
         self.http = http
         self.base = f"{BASE_URLS[environment]}/v3/company/{realm_id}"
         self.tokens = tokens
-        self.requests = requests
-        self.batches = batches
+        self.requests = requests or REQUESTS
+        self.batches = batches or BATCHES
         self.sleep = sleep
 
     # Reads

@@ -64,7 +64,9 @@ The Column Guide in `templates/Transaction Upload Template.xlsx` is the rule boo
 - **Client** (`app/qbo/client.py`). Paced to 450 requests and 36 batch requests a minute (Intuit's limits are 500 and 40). 429 and 503 are retried with backoff, honoring `Retry-After`; other 5xx and network errors are retried for reads only, because a write may have landed. Intuit's fault messages are kept for the failure list.
 - **Setup** (`app/qbo/setup.py`), found by name and created only when missing, so it can run before every upload:
   - one account per category: Inventory Purchases as Cost of Goods Sold, the other 11 as Expense. An existing account with the same name is reused; one of another type stops setup with a message.
-  - bank account "First Lakes Bank Operating", credit card "First Lakes Business Card", income account "Supply Sales"
+  - bank account "First Lakes Bank Operating", credit card "First Lakes Business Card", income account "Supply Sales", and "Uncategorized Expense" for bill payments that match no bill
+  - payment methods ACH, Check, Card and Cash
+  - customers are created non-taxable: the sandbox has sales tax on, and the template's amounts are totals
   - service item "Janitorial and Paper Supplies" for invoice lines
   - every vendor and customer named in the file, created in batches of 30 (used by 2c). QuickBooks names must be unique across vendors, customers and employees; refusals are listed.
 - Connecting runs the account and item setup at once. If it fails, the connection is kept and the upload tries again.
@@ -73,26 +75,35 @@ The Column Guide in `templates/Transaction Upload Template.xlsx` is the rule boo
 
 ## Writing (2c)
 
-- Two passes: Bills, Expenses, Invoices and Deposits first; then BillPayments and Payments, so the records they link to already exist.
-- 30 rows per batch request, paced to 40 batch requests a minute: about 5 minutes for 4,700 rows.
+`POST /uploads/write?name=…&sha256=…&keep_repeats=…` (Admin only) takes the same file again. It is checked again and refused (409) if its fingerprint differs from the preview's, if QuickBooks is not connected, or if another upload is running. The upload is recorded in `jobs` and written by a background task in the same process, because the file is never stored for a separate job to read. The page polls `GET /uploads/jobs/{id}` every 2 seconds; `GET /uploads/jobs/latest` lets a reopened page pick up a running upload. A running job that has not reported progress for 10 minutes is marked failed, so a crash can't block uploads.
+
+1. **Setup:** the accounts, item and payment methods, then every vendor and customer in the file (see 2b).
+2. **Skip what is there:** every transaction in QuickBooks dated within the file's first and last dates is read, and rows whose `txn_id` is in a private note are skipped. Running an interrupted upload again writes only the rest.
+3. **Two passes:** Bills, Expenses, Invoices and Deposits first; then BillPayments and Payments, so the records they link to exist. 30 rows per batch request, paced to 36 batch requests a minute: about 5 minutes for 4,700 rows.
 
 | Template type | QuickBooks record |
 | --- | --- |
-| Bill | Bill |
-| BillPayment | BillPayment (Check, or Credit Card when paid by card) |
-| Expense | Purchase (Cash, Check or Credit Card) |
-| Invoice | Invoice |
-| Payment | Payment (ReceivePayment) |
-| Deposit | Deposit |
+| Bill | Bill: one expense line on the category's account |
+| BillPayment | BillPayment linked to the bill: Check from the bank account, or Credit Card from the company card when paid by card |
+| Expense | Purchase: Credit Card (card), Check, or Cash (ACH and cash) |
+| Invoice | Invoice: one non-taxable line of the item, so the total is the template's amount |
+| Payment | Payment linked to the invoice, deposited to the bank account |
+| Deposit | Deposit to the bank account, income account "Supply Sales", with the customer on the line |
 
-- Every record carries `TxnDate`, `DocNumber` (from `ref_no`), `DueDate`, the memo and the private note `TXN_ID: KL-000101 | ENTERED_BY: Luis Ortega | APPROVED_BY: Adaeze Okafor`.
-- If QuickBooks rejects a bill payment whose `linked_ref` matches no bill, the row is written as a check (Purchase) with the memo "Payment for <ref>".
+- Every record carries `TxnDate` and the private note `TXN_ID: KL-000101 | ENTERED_BY: Luis Ortega | APPROVED_BY: Adaeze Okafor` (no `APPROVED_BY` when the row has none). Bills and invoices also carry `DocNumber` (from `ref_no`) and `DueDate`; the memo goes on the line, and on an invoice also in the customer memo. Purchases and payments carry the payment method (ACH, Check, Card or Cash).
+- **Linking.** A payment's `linked_ref` is matched to a bill or invoice of the same vendor or customer, from this upload or already in QuickBooks (looked up by `DocNumber` when outside the file's dates). With repeated references, each payment takes one not yet paid in this upload.
+- A bill payment whose `linked_ref` matches no bill is written as a Purchase with the memo "Payment for <ref>", on the vendor's usual category in the file, or "Uncategorized Expense". A customer payment that matches no invoice is written unapplied.
+- Rows QuickBooks refuses are counted and the first 50 are listed with Intuit's message; the other rows are still written. If a whole batch request fails, only its rows fail.
 - Event checks are paused while an upload job is running (the webhooks arrive in Phase 6).
+
+**Status:** 2c is done. Seven real rows of the generator's file (one of each type, with the payments for the bill and invoice) were written to the sandbox and read back: payments linked, bill and invoice balances 0, invoice tax 0, private notes in place; running them again wrote nothing. The full 4,719-row upload is run from the Upload page.
+
+**For Phase 6:** the upload runs inside the request's process for about 5 minutes. On Cloud Run that needs CPU kept on after the response (instance-based billing, or `--no-cpu-throttling`), which affects the $0 budget.
 
 ## What the database holds
 
 | Table | Contents |
 | --- | --- |
-| `jobs` | One row per confirmed upload: file name, size, fingerprint, who, when, status, progress, final counts, up to 50 failure messages |
+| `jobs` | One row per confirmed upload (`kind` upload): file name, size, fingerprint, who, when, status, progress, final counts, up to 50 failure messages |
 | `qbo_connection` | Company ID and encrypted refresh token (2b) |
 | `labels` | The answer key, which by design lives only in the app (2d) |

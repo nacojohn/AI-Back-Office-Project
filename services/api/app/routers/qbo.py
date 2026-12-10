@@ -5,7 +5,6 @@ sends the Admin to the URL from /qbo/authorize and, on the way back, checks the
 state before passing the code to /qbo/connect."""
 
 from datetime import datetime
-from functools import lru_cache
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -17,7 +16,7 @@ from app.config import Settings, get_settings
 from app.db.models import User
 from app.db.session import get_db
 from app.qbo import connection, oauth
-from app.qbo.client import QboClient, QboError
+from app.qbo.client import QboClient, QboError, get_http
 from app.qbo.oauth import NotConfigured, OAuthError
 from app.qbo.setup import SetupError, ensure_company
 from app.security import Caller, require_admin, require_internal_secret
@@ -25,12 +24,6 @@ from app.security import Caller, require_admin, require_internal_secret
 router = APIRouter(
     prefix="/qbo", tags=["quickbooks"], dependencies=[Depends(require_internal_secret)]
 )
-
-
-@lru_cache
-def get_http() -> httpx.Client:
-    """One pooled HTTP client for Intuit, shared by requests in this process."""
-    return httpx.Client(follow_redirects=False)
 
 
 def _iso(value: datetime | None) -> str | None:

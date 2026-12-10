@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { FileIcon } from "@/components/icons";
 import {
@@ -9,9 +9,17 @@ import {
   describeRepeat,
   formatBytes,
   formatCount,
+  getUploadJob,
+  isFinished,
+  percentDone,
+  writeUpload,
+  type Failure,
   type Problem,
+  type UploadJob,
   type UploadPreview,
 } from "@/lib/upload";
+
+const POLL_MS = 2000;
 
 const STEPS = ["Choose file", "Check rows", "Write to QuickBooks"];
 
@@ -77,32 +85,215 @@ function ProblemTable({ caption, items, total }: { caption: string; items: Probl
   );
 }
 
+function FailureTable({ items, total }: { items: Failure[]; total: number }) {
+  return (
+    <div className="card overflow-x-auto">
+      <table className="data-table min-w-[760px]">
+        <caption className="sr-only">Rows QuickBooks refused</caption>
+        <thead>
+          <tr>
+            <th scope="col" className="w-[10%]">ROW</th>
+            <th scope="col" className="w-[14%]">TXN_ID</th>
+            <th scope="col" className="w-[14%]">TYPE</th>
+            <th scope="col">PROBLEM</th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((f) => (
+            <tr key={f.txn_id}>
+              <th scope="row" className="font-medium">{formatCount(f.row)}</th>
+              <td>{f.txn_id}</td>
+              <td>{f.type}</td>
+              <td>{f.problem}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {total > items.length && (
+        <p className="border-t border-line px-4 py-3 text-[13px] text-muted">
+          Showing the first {formatCount(items.length)} of {formatCount(total)}.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Tile({ value, label, tone }: { value: number; label: string; tone?: "danger" }) {
+  const box = tone === "danger" ? "border-danger-border bg-danger-bg" : "border-line bg-white";
+  return (
+    <div className={`flex flex-col gap-1.5 rounded-xl border px-5 py-[18px] ${box}`}>
+      <span className={`font-display text-[30px] font-semibold ${tone === "danger" ? "text-danger" : ""}`}>
+        {formatCount(value)}
+      </span>
+      <span className={`text-sm ${tone === "danger" ? "text-danger-dark" : "text-muted"}`}>{label}</span>
+    </div>
+  );
+}
+
+/** Step 3: the upload's progress, then what happened. The job runs on the server, so
+ *  the tab can be closed and the page picks it up again. */
+function JobView({ job, onDone }: { job: UploadJob; onDone: () => void }) {
+  const r = job.result;
+  const finished = isFinished(job);
+  const percent = percentDone(job);
+  return (
+    <>
+      <Steps current={2} />
+
+      <div className="card flex flex-col gap-3 px-5 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span className="flex items-center gap-3">
+            <FileIcon className="size-7 text-brand" />
+            <span className="text-[15px] font-semibold">{r.file?.name ?? "Upload"}</span>
+          </span>
+          <span className="text-sm text-muted" aria-live="polite">
+            {formatCount(job.progress_done)} of {formatCount(job.progress_total)} rows · {percent}%
+          </span>
+        </div>
+        <div
+          role="progressbar"
+          aria-label="Rows written"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={percent}
+          className="h-2.5 overflow-hidden rounded-full bg-[#f2f4f7]"
+        >
+          <div
+            className={`h-full rounded-full transition-[width] duration-500 ${job.status === "failed" ? "bg-danger" : "bg-brand"}`}
+            style={{ width: `${percent}%` }}
+          />
+        </div>
+        {!finished && (
+          <p className="text-[13px] text-muted">
+            {job.message ?? "Writing"}. You can close this tab; the upload keeps going.
+          </p>
+        )}
+      </div>
+
+      {job.status === "failed" && (
+        <p role="alert" className="rounded-xl border border-danger-border bg-danger-bg px-5 py-4 text-sm text-danger-dark">
+          {job.message}
+        </p>
+      )}
+
+      {job.status === "done" && (
+        <>
+          <p role="status" className="text-[15px] font-semibold">Upload finished: {job.message}</p>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            <Tile value={r.written ?? 0} label="rows written to QuickBooks" />
+            <Tile value={r.skipped ?? 0} label="rows already in QuickBooks, skipped" />
+            <Tile value={r.failed ?? 0} label="rows QuickBooks refused" tone={r.failed ? "danger" : undefined} />
+          </div>
+          {(r.unlinked_as_purchase || r.unapplied_payments) ? (
+            <ul className="flex flex-col gap-1 text-sm text-body">
+              {r.unlinked_as_purchase ? (
+                <li>
+                  {formatCount(r.unlinked_as_purchase)} bill payments matched no bill and were written as
+                  purchases with the memo &ldquo;Payment for&nbsp;&hellip;&rdquo;.
+                </li>
+              ) : null}
+              {r.unapplied_payments ? (
+                <li>{formatCount(r.unapplied_payments)} customer payments matched no invoice and were left unapplied.</li>
+              ) : null}
+            </ul>
+          ) : null}
+          {r.failures && r.failures.length > 0 && (
+            <section className="flex flex-col gap-2.5">
+              <h2 className="text-[17px] font-semibold">Rows QuickBooks refused</h2>
+              <FailureTable items={r.failures} total={r.failed ?? r.failures.length} />
+            </section>
+          )}
+        </>
+      )}
+
+      {finished && (
+        <div>
+          <button type="button" onClick={onDone} className="btn-secondary">
+            Upload another file
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
 export function UploadFlow() {
   const input = useRef<HTMLInputElement>(null);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<UploadPreview | null>(null);
   const [keepRepeats, setKeepRepeats] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const [job, setJob] = useState<UploadJob | null>(null);
+  const [starting, setStarting] = useState(false);
 
-  async function choose(file: File | undefined) {
-    if (!file) return;
+  // An upload still running from an earlier visit is shown instead of the file picker.
+  useEffect(() => {
+    let cancelled = false;
+    getUploadJob()
+      .then((latest) => {
+        if (!cancelled && latest && !isFinished(latest)) setJob(latest);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const jobId = job?.id;
+  const jobRunning = job !== null && !isFinished(job);
+  useEffect(() => {
+    if (!jobId || !jobRunning) return;
+    const timer = setInterval(() => {
+      getUploadJob(jobId)
+        .then((next) => next && setJob(next))
+        .catch(() => {}); // a missed poll is retried on the next tick
+    }, POLL_MS);
+    return () => clearInterval(timer);
+  }, [jobId, jobRunning]);
+
+  async function choose(chosen: File | undefined) {
+    if (!chosen) return;
     setChecking(true);
     setError(null);
     setPreview(null);
+    setFile(null);
     setKeepRepeats(false);
-    const result = await checkUpload(file);
+    const result = await checkUpload(chosen);
     setChecking(false);
-    if (result.ok) setPreview(result.preview);
-    else setError(result.error);
+    if (result.ok) {
+      setPreview(result.preview);
+      setFile(chosen);
+    } else setError(result.error);
     if (input.current) input.current.value = ""; // choosing the same file again re-checks it
+  }
+
+  async function startWrite() {
+    if (!file || !preview) return;
+    setStarting(true);
+    setError(null);
+    const result = await writeUpload(file, preview, keepRepeats);
+    setStarting(false);
+    if (result.ok) setJob(result.job);
+    else setError(result.error);
   }
 
   function reset() {
     setPreview(null);
+    setFile(null);
     setError(null);
     input.current?.click();
   }
+
+  function startOver() {
+    setJob(null);
+    setPreview(null);
+    setFile(null);
+    setError(null);
+  }
+
+  if (job) return <JobView job={job} onDone={startOver} />;
 
   const fileInput = (
     <input
@@ -240,16 +431,32 @@ export function UploadFlow() {
         </section>
       )}
 
+      {error && (
+        <p role="alert" className="rounded-xl border border-danger-border bg-danger-bg px-5 py-4 text-sm text-danger-dark">
+          {error}
+        </p>
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
         <p className="flex-[1_1_360px] text-[13px] leading-5 text-muted">
-          Nothing has been written yet. Writing to QuickBooks becomes available once QuickBooks is connected.
+          Nothing has been written yet. Rows already in QuickBooks (matched by txn_id) are skipped, so
+          an interrupted upload can be run again.
         </p>
         <div className="flex flex-wrap gap-2.5">
           <button type="button" onClick={reset} className="btn-secondary">
             Fix and re-upload
           </button>
-          <button type="button" disabled className="btn-primary cursor-not-allowed opacity-60" title="Available once QuickBooks is connected">
-            {p.error_rows > 0 ? `Skip ${formatCount(p.error_rows)} errors and write ${formatCount(ready)} rows` : `Write ${formatCount(ready)} rows`}
+          <button
+            type="button"
+            onClick={startWrite}
+            disabled={starting || ready === 0}
+            className={`btn-primary ${starting || ready === 0 ? "cursor-not-allowed opacity-60" : ""}`}
+          >
+            {starting
+              ? "Starting..."
+              : p.error_rows > 0
+                ? `Skip ${formatCount(p.error_rows)} errors and write ${formatCount(ready)} rows`
+                : `Write ${formatCount(ready)} rows`}
           </button>
         </div>
       </div>
