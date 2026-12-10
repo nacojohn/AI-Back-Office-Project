@@ -1,0 +1,30 @@
+# deps / builds
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+
+# python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# env and secrets
+.env
+.env.*
+!.env.example
+*.pem
+service-account*.json
+
+# generated test data and eval output
+tools/generator/output/
+tools/eval/reports/
+
+# os / editor
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json

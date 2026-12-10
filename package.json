@@ -1,0 +1,12 @@
+{
+  "name": "back-office",
+  "private": true,
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "dev:web": "npm run dev -w @back-office/web",
+    "build:web": "npm run build -w @back-office/web",
+    "lint:web": "npm run lint -w @back-office/web"
+  }
+}
