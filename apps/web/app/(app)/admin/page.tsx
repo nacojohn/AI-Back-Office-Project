@@ -1,6 +1,9 @@
 import { StatusPill } from "@/components/badges";
+import { UsersPanel } from "@/components/admin-users";
 import { ResetForm } from "@/components/reset-form";
-import { company, onboarding, users } from "@/lib/mock-data";
+import { listOpenInvites, listUsers } from "@/lib/auth/core";
+import { requireAdmin } from "@/lib/auth/session";
+import { company, onboarding } from "@/lib/mock-data";
 
 function Panel({ title, badge, action, children }: {
   title: string;
@@ -25,7 +28,9 @@ const encoders = [
   { name: "OpenAI text-embedding-3-small", detail: "Backup · paid per token · spend limit $5 a month", selected: false },
 ];
 
-export default function AdminPage() {
+export default async function AdminPage() {
+  const admin = await requireAdmin();
+  const [users, invites] = await Promise.all([listUsers(), listOpenInvites()]);
   return (
     <main className="flex min-w-0 max-w-[1180px] flex-1 flex-col gap-5 px-10 py-8">
       <h1 className="font-display text-[30px] font-semibold leading-[38px]">Admin settings</h1>
@@ -82,31 +87,7 @@ export default function AdminPage() {
           </div>
         </Panel>
 
-        <Panel title="Users" action={<button type="button" className="btn-secondary px-3.5">New invite code</button>}>
-          <div className="overflow-x-auto rounded-[10px] border border-line-soft">
-            <table className="data-table min-w-[380px] [&_td]:py-2.5 [&_th]:py-2.5">
-              <thead>
-                <tr>
-                  <th scope="col" className="w-[44%]">NAME</th>
-                  <th scope="col" className="w-[22%]">ACCESS</th>
-                  <th scope="col">LAST SIGN-IN</th>
-                </tr>
-              </thead>
-              <tbody>
-                {users.map((u) => (
-                  <tr key={u.name}>
-                    <th scope="row" className="font-medium">{u.name}</th>
-                    <td>{u.access}</td>
-                    <td>{u.lastSignIn}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <span className="text-[13px] text-muted">
-            Open invite code: KLS-9VTD-2026, single use, expires Dec 17.
-          </span>
-        </Panel>
+        <UsersPanel users={users} invites={invites} currentUserId={admin.id} />
       </div>
 
       <section className="card flex flex-wrap items-end justify-between gap-x-8 gap-y-4 border-danger-border p-[22px]">

@@ -3,14 +3,17 @@ import Link from "next/link";
 import { AssistantPanel } from "@/components/assistant-panel";
 import { SeverityPill } from "@/components/badges";
 import { PageHeader } from "@/components/page-header";
-import { company, currentUser, openFlags, overviewStats } from "@/lib/mock-data";
+import { requireUser } from "@/lib/auth/session";
+import { company, openFlags, overviewStats } from "@/lib/mock-data";
 
-export default function OverviewPage() {
+export default async function OverviewPage() {
+  const user = await requireUser();
+  const firstName = (user.fullName || user.email).split(/[\s@]/)[0];
   return (
     <>
       <main className="flex min-w-0 flex-1 flex-col gap-7 px-10 py-8">
         <PageHeader
-          title={`Good morning, ${currentUser.firstName}`}
+          title={`Good morning, ${firstName}`}
           subtitle={`${company.name} · QuickBooks sandbox connected · Last sync ${company.lastSync}`}
           actions={
             <button type="button" className="btn-primary">
@@ -52,7 +55,7 @@ export default function OverviewPage() {
           ))}
         </section>
       </main>
-      <AssistantPanel defaultOpen />
+      <AssistantPanel defaultOpen firstName={firstName} />
     </>
   );
 }

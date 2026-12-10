@@ -20,7 +20,13 @@ function ChecklistItem({ label, done = false }: { label: string; done?: boolean 
 }
 
 /** Onboarding assistant side panel. UI only: messages are static sample content. */
-export function AssistantPanel({ defaultOpen = false }: { defaultOpen?: boolean }) {
+export function AssistantPanel({
+  defaultOpen = false,
+  firstName,
+}: {
+  defaultOpen?: boolean;
+  firstName?: string;
+}) {
   const [open, setOpen] = useState(defaultOpen);
 
   if (!open) {
@@ -67,7 +73,10 @@ export function AssistantPanel({ defaultOpen = false }: { defaultOpen?: boolean 
       </div>
 
       <div className="flex flex-1 flex-col gap-3.5 overflow-y-auto p-5 text-sm leading-[21px]">
-        <Bubble>{onboarding.welcome}</Bubble>
+        <Bubble>
+          Welcome to Kestrel Lane{firstName ? `, ${firstName}` : ""}. I answer from the company SOPs
+          and show which section each answer comes from.
+        </Bubble>
         <Bubble>
           <span>What will you be working on?</span>
           <div className="flex flex-wrap gap-2">

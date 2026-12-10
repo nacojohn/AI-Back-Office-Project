@@ -3,7 +3,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
-from app.security import require_internal_secret
+from app.security import Caller, get_caller, require_internal_secret
 
 router = APIRouter(tags=["health"])
 
@@ -18,3 +18,9 @@ def health() -> dict:
 def health_db(db: Session = Depends(get_db)) -> dict:
     db.execute(text("SELECT 1"))
     return {"status": "ok", "database": "reachable"}
+
+
+@router.get("/whoami")
+def whoami(caller: Caller = Depends(get_caller)) -> dict:
+    """Echoes the user Next.js forwarded. Used to check the proxy end to end."""
+    return {"user_id": str(caller.user_id), "access": caller.access}

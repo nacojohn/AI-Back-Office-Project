@@ -3,12 +3,14 @@ import Link from "next/link";
 import { AssistantPanel } from "@/components/assistant-panel";
 import { SeverityPill } from "@/components/badges";
 import { PageHeader } from "@/components/page-header";
-import { company, currentUser, transactions } from "@/lib/mock-data";
+import { requireUser } from "@/lib/auth/session";
+import { company, transactions } from "@/lib/mock-data";
 
 const types = ["All types", "Bill", "BillPayment", "Expense", "Invoice", "Payment", "Deposit"];
 const ranges = ["Last 30 days", "This month", "Last 12 months"];
 
-export default function TransactionsPage() {
+export default async function TransactionsPage() {
+  const user = await requireUser();
   return (
     <>
       <main className="flex min-w-0 flex-1 flex-col gap-6 px-10 py-8">
@@ -17,7 +19,7 @@ export default function TransactionsPage() {
           subtitle={`Read from the QuickBooks sandbox · ${company.transactionCount} transactions · synced ${company.lastSync}`}
           actions={
             <>
-              {currentUser.access === "admin" && (
+              {user.access === "admin" && (
                 <Link href="/upload" className="btn-secondary">
                   Upload file
                 </Link>

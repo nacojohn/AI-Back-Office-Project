@@ -2,12 +2,14 @@ import Link from "next/link";
 
 import { FileIcon } from "@/components/icons";
 import { PageHeader } from "@/components/page-header";
+import { requireAdmin } from "@/lib/auth/session";
 import { uploadPreview as u } from "@/lib/mock-data";
 
 const steps = ["Choose file", "Check rows", "Write to QuickBooks", "Run full scan"];
 const currentStep = 1;
 
-export default function UploadPage() {
+export default async function UploadPage() {
+  await requireAdmin();
   return (
     <main className="flex min-w-0 max-w-[1120px] flex-1 flex-col gap-6 px-10 py-8">
       <PageHeader

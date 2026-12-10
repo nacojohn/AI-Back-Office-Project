@@ -16,6 +16,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run lint:web
+      - run: npm run test -w @back-office/web   # DB tests skip without DATABASE_URL
       - run: npm run build:web
 
   api:

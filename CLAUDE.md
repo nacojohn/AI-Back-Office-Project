@@ -8,8 +8,18 @@
 - Alembic in `services/api/migrations` owns the whole schema. Next.js only reads and writes `users` and `sessions`, and never runs migrations
 
 ## Commands
-- Web: `npm run dev:web`, `npm run lint:web`, `npm run build:web` (from repo root)
+- Web: `npm run dev:web`, `npm run lint:web`, `npm run build:web` (from repo root); `npm run test -w @back-office/web` (vitest; DB tests use apps/web/.env and clean up after themselves)
+- Seed or reset the Admin: `npm run seed:admin -w @back-office/web -- --email ... --name "..."`
 - API (in `services/api`): `uv run uvicorn app.main:app --reload --port 8080`, `uv run pytest`, `uv run ruff check .`, `uv run ruff format .`, `uv run alembic upgrade head`
+
+## Databases
+- Neon project `weathered-dawn-56655481`: branch `dev` for local work, `production` (default) for deploys
+- `apps/web/.env` uses the pooled URL; `services/api/.env` uses the direct URL with `postgresql+pg8000://` locally (psycopg is blocked by Windows Smart App Control on this machine)
+
+## Auth
+- Next.js owns sign-in: `lib/auth/core.ts` (logic, no Next imports), `lib/auth/session.ts` (cookie `bo_session`), Server Actions in `app/actions/`
+- With `cacheComponents` on, `redirect()` after streaming starts returns 200 plus a client-side NEXT_REDIRECT; protected content is never sent
+- Browser calls to the backend go through `/api/backend/[...path]`, which adds `X-Internal-Secret`, `X-User-Id`, `X-User-Access`; FastAPI reads them with `get_caller` / `require_admin`
 
 ## Rules
 - Every API router except `/health` and QuickBooks webhooks depends on `require_internal_secret`

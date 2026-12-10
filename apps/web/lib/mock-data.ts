@@ -7,16 +7,9 @@ export type Severity = "high" | "medium" | "low";
 
 export const company = {
   name: "Kestrel Lane Supply Co.",
-  controller: "Adaeze Okafor",
+  controller: "Nnanna John",
   lastSync: "today 6:42 AM",
   transactionCount: "4,012",
-};
-
-export const currentUser = {
-  name: "Adaeze Okafor",
-  firstName: "Adaeze",
-  access: "admin" as "admin" | "staff",
-  title: "Controller",
 };
 
 export const flagCounts = { open: 16, confirmed: 41, dismissed: 63 };
@@ -166,16 +159,7 @@ export const uploadPreview = {
     "Rows 1,402 and 1,403 have the same vendor, amount, reference and date: Midwest Paper Products, $4,250.00, MPP-88412, 2026-11-03.",
 };
 
-export const users = [
-  { name: "Adaeze Okafor", access: "Admin", lastSignIn: "Today 6:58 AM" },
-  { name: "Priya Raman", access: "Staff", lastSignIn: "Today 7:20 AM" },
-  { name: "Luis Ortega", access: "Staff", lastSignIn: "Today 7:41 AM" },
-  { name: "Daniel Whitaker", access: "Staff", lastSignIn: "Dec 8" },
-  { name: "Marcus Bello", access: "Staff", lastSignIn: "Dec 4" },
-];
-
 export const onboarding = {
-  welcome: `Welcome to Kestrel Lane, ${currentUser.firstName}. I answer from the company SOPs and show which section each answer comes from.`,
   roles: ["Bills and payments", "Managing a team", "Warehouse and delivery"],
   chosenRole: "Bills and payments",
   intro: "Here is your first week as Accounts Payable Clerk.",
