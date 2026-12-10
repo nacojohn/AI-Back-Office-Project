@@ -35,6 +35,17 @@ Last updated: Dec 10, 2026
 Phases 3 and 4 don't depend on each other once Phase 2 is done, so their order
 can switch.
 
+### Tests by phase
+
+Each finished phase or batch has automated tests for its "done when" condition.
+
+| Phase | Tests |
+| --- | --- |
+| 0. Skeleton | `services/api/tests/test_health.py`: `/health` is public; the DB check needs the secret |
+| UI flow | None by design: static pages with sample data, replaced phase by phase. `npm run build:web` and lint cover them |
+| 1. Accounts | `apps/web/tests/crypto.test.ts` (hashing, tokens); `accounts.db.test.ts` (sign-in, lockout, invites, sessions, reset; Neon dev branch); `access.test.ts` (Staff refused by Admin pages and Admin actions); `proxy.test.ts` (proxy adds the secret and user, ignores browser-sent identity, stays on the backend host); `services/api/tests/test_security.py` and `test_access.py` (`require_admin` refuses Staff; every route except `/health` rejects a wrong secret) |
+| 2, batch 1: generator | `tools/generator/tests/test_generator.py`: format, rules, budgets, payroll, answer key, repeatability |
+
 ### Needed before each phase
 
 | Phase | Needs |
