@@ -144,21 +144,6 @@ export const transactions: Transaction[] = [
   { date: "2026-11-30", type: "Invoice", party: "Northfield Dental Group", category: "", amount: "$1,284.75", ref: "INV-10502", enteredBy: "Priya Raman", approvedBy: [] },
 ];
 
-export const uploadPreview = {
-  fileName: "kestrel_transactions_2026.xlsx",
-  fileMeta: "4,017 rows · uploaded today 7:02 AM",
-  ready: "4,012",
-  errorCount: 3,
-  repeatCount: 2,
-  errors: [
-    { row: "118", txnId: "KL-000217", column: "date", problem: "Date is missing. Use YYYY-MM-DD." },
-    { row: "2,904", txnId: "KL-003003", column: "type", problem: '"Bil" is not a type. Use Bill, BillPayment, Expense, Invoice, Payment or Deposit.' },
-    { row: "3,377", txnId: "KL-003476", column: "approved_by", problem: "Missing approver. Money going out needs approved_by (FIN-01, Section 5)." },
-  ],
-  repeated:
-    "Rows 1,402 and 1,403 have the same vendor, amount, reference and date: Midwest Paper Products, $4,250.00, MPP-88412, 2026-11-03.",
-};
-
 export const onboarding = {
   roles: ["Bills and payments", "Managing a team", "Warehouse and delivery"],
   chosenRole: "Bills and payments",

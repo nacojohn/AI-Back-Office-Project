@@ -13,7 +13,7 @@ Last updated: Dec 10, 2026
 | 0. Skeleton | Done | `main` · 59cda60 |
 | UI flow (static screens from the design) | Done | `dev` · b47cfec |
 | 1. Accounts | Done | `dev` · 81327bc |
-| 2. Data in | In progress: batch 1, test-data generator | |
+| 2. Data in | In progress: generator and upload checks done; QuickBooks connection next ([upload.md](upload.md)) | |
 | 3. Module 1: detection | Not started | |
 | 4. Module 2: assistant | Not started | |
 | 5. SOPs linked to flags | Not started | |
@@ -45,6 +45,7 @@ Each finished phase or batch has automated tests for its "done when" condition.
 | UI flow | None by design: static pages with sample data, replaced phase by phase. `npm run build:web` and lint cover them |
 | 1. Accounts | `apps/web/tests/crypto.test.ts` (hashing, tokens); `accounts.db.test.ts` (sign-in, lockout, invites, sessions, reset; Neon dev branch); `access.test.ts` (Staff refused by Admin pages and Admin actions); `proxy.test.ts` (proxy adds the secret and user, ignores browser-sent identity, stays on the backend host); `services/api/tests/test_security.py` and `test_access.py` (`require_admin` refuses Staff; every route except `/health` rejects a wrong secret) |
 | 2, batch 1: generator | `tools/generator/tests/test_generator.py`: format, rules, budgets, payroll, answer key, repeatability |
+| 2a. Upload checks | `services/api/tests/test_uploads.py`: every Column Guide rule, warnings, repeats, file problems, the generator's file passes, endpoint is Admin-only with a 4 MB cap; `apps/web/tests/upload.test.ts`: precheck, request, error messages, template download |
 
 ### Needed before each phase
 

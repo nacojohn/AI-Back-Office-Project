@@ -1,6 +1,6 @@
 from fastapi import FastAPI
 
-from app.routers import health
+from app.routers import health, uploads
 
 app = FastAPI(title="AI Back Office API", version="0.1.0")
 
@@ -8,3 +8,4 @@ app = FastAPI(title="AI Back Office API", version="0.1.0")
 # dependencies=[Depends(require_internal_secret)], except QuickBooks webhooks,
 # which verify Intuit's signature instead.
 app.include_router(health.router)
+app.include_router(uploads.router)
