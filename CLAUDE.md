@@ -1,5 +1,6 @@
 ## Project Specifications & Roadmap
 - Product features, architecture, and roadmap milestones are documented in `docs/ROADMAP.md`
+- Build phases, current status and technical decisions: `docs/IMPLEMENTATION_PLAN.md`. Update its Status table when a phase is finished
 - Screen designs: Claude Design artifact "AI Back Office screens and flows" (slug 1e8828a3-8e9b-4efe-91b9-c4be54892253), screens 1-7 plus a user flow
 
 ## Layout

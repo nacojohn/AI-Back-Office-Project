@@ -1,0 +1,97 @@
+# Implementation plan
+
+How the product in [ROADMAP.md](ROADMAP.md) gets built: phase by phase, with the
+decisions behind the structure. ROADMAP.md says *what* the product is; this file
+says *in what order* it is built and *where things stand*.
+
+Last updated: Dec 10, 2026
+
+## Status
+
+| Phase | Status | Branch / commit |
+| --- | --- | --- |
+| 0. Skeleton | Done | `main` · 59cda60 |
+| UI flow (static screens from the design) | Done | `dev` · b47cfec |
+| 1. Accounts | Done | `dev` · 81327bc |
+| 2. Data in | Next | |
+| 3. Module 1: detection | Not started | |
+| 4. Module 2: assistant | Not started | |
+| 5. SOPs linked to flags | Not started | |
+| 6. Event checks and deploy | Not started | |
+
+## Phases
+
+| Phase | Delivers | Done when |
+| --- | --- | --- |
+| **0. Skeleton** | Repo layout; Next.js and FastAPI each run locally; first migration (users, sessions, flags, labels, SOP index and chunks with pgvector, job progress); env examples, lint, format, test runner, CI, `git init` | Both apps start with one command each |
+| **UI flow** | The seven screens from the design as static pages with sample data, linked in the order of the design's user flow. No features | Every screen opens and links to the next |
+| **1. Accounts** | Sign up with invite code, sign in, argon2 password hashes, http-only cookie session, rate limiting, Admin and Staff guards, hand-seeded Admin, Admin password reset; Next.js proxy to FastAPI with the shared secret and the signed-in user | Staff can't reach Admin pages or endpoints |
+| **2. Data in** | Transaction template (open item 1 in ROADMAP.md), upload checks and preview, upload job using the QuickBooks batch endpoint with a progress bar, reset job ("CLEAR"), seeded test-data generator with decoys and answer key, labels upload | Generated data lands in the QuickBooks sandbox and can be read back through change data capture |
+| **3. Module 1: detection** | Database cache sync, the 11 checks, `flags` table, skipping repeat flags, flags inbox with related records side by side, confirm or dismiss | Accuracy report on months 13 to 18 |
+| **4. Module 2: assistant** | 15 to 25 SOPs written to match the detector's limits, Drive loader for Docs, PDF and DOCX, index rebuilt and swapped in only when complete, encoder setting, streamed answers with citations and refusals, onboarding checklist | Grounding and refusal scores on the 40-question set |
+| **5. SOPs linked to flags** | Flag explanations cite the SOP section they break (cached); "What should I do?"; draft follow-up email | Every flag type has an SOP citation |
+| **6. Event checks and deploy** | QuickBooks webhooks with signature checks, paused during uploads; in-app alerts; Cloud Run and Vercel deploys; Secret Manager; $5 budget alert; cold-start decision (open item 6 in ROADMAP.md) | Running in production at $0 a month |
+
+Phases 3 and 4 don't depend on each other once Phase 2 is done, so their order
+can switch.
+
+### Needed before each phase
+
+| Phase | Needs |
+| --- | --- |
+| 2 | A QuickBooks developer account and sandbox app (client ID, secret, redirect URI) |
+| 4 | A Gemini API key; a Google Cloud service account and the shared Drive folder of SOPs |
+| 6 | A Google Cloud project with billing, a Vercel project |
+
+## Decisions
+
+| Decision | Choice | Why |
+| --- | --- | --- |
+| Backend language | Python 3.13, FastAPI, managed with uv | Isolation Forest and z-scores (scikit-learn), Excel and CSV parsing, the test-data generator and accuracy scoring all fit Python |
+| Repo shape | One repo: `apps/web` (npm workspace) and `services/api` | One place for the schema, CI and docs |
+| Schema owner | Alembic in `services/api`; Next.js never runs migrations | Two tools must not fight over the database |
+| Cloud Run jobs | Same image as the service, `python -m app.jobs <kind>` | One Dockerfile for the service and every job |
+| Databases | Neon project `weathered-dawn-56655481`: branch `dev` for local work, `production` for deploys | No local Postgres needed; pgvector included; branches can be reset |
+| Login | Built in Next.js; Neon over HTTP (`@neondatabase/serverless`); argon2id (`@node-rs/argon2`) | ROADMAP.md puts sessions in Next.js; both libraries run on Vercel and on this Windows machine |
+| Local Python driver | `postgresql+pg8000://` in `services/api/.env`; Cloud Run keeps psycopg | Windows Smart App Control blocks psycopg's compiled library on this machine |
+| Redirects after streaming | Accept a 200 with a client-side redirect when a session check fails mid-render | Next.js `cacheComponents` streams pages; no protected content is sent |
+
+## Changes from the first version of this plan
+
+- The browser-to-backend health check moved from Phase 0 to Phase 1, because
+  Phase 0 kept the Next.js app free of code.
+- A UI-flow step was added between Phase 0 and Phase 1: the design's screens as
+  static pages, so later phases replace sample data rather than build layouts.
+- Local development uses the Neon `dev` branch with the pg8000 driver, instead
+  of the psycopg driver (blocked on this machine).
+
+## Repo layout
+
+```
+back-office/
+├─ apps/web/                 Next.js (App Router, TypeScript, Tailwind)
+│  ├─ app/(auth)/            sign in, sign up
+│  ├─ app/(app)/             overview, transactions, flags, upload, admin
+│  ├─ app/actions/           Server Actions (auth, admin)
+│  ├─ app/api/backend/       proxy to FastAPI (shared secret + signed-in user)
+│  ├─ components/            sidebar, assistant panel, forms, badges
+│  ├─ lib/auth/              account logic, session cookie, hashing
+│  ├─ lib/mock-data.ts       sample data until each phase replaces it
+│  ├─ scripts/seed-admin.ts  create or reset the Admin
+│  └─ tests/                 vitest (unit + Neon dev-branch integration)
+├─ services/api/             FastAPI on Cloud Run
+│  ├─ app/routers/           one router per feature area
+│  ├─ app/qbo/               QuickBooks client (Phase 2)
+│  ├─ app/detection/         rules/ and stats/ (Phase 3)
+│  ├─ app/rag/, app/llm/     SOP index and Gemini (Phases 4 and 5)
+│  ├─ app/jobs/              Cloud Run job entry point
+│  ├─ app/db/                models and engine
+│  ├─ migrations/            Alembic
+│  └─ tests/                 pytest
+├─ tools/generator/          seeded test data and answer key (Phase 2)
+├─ tools/eval/               accuracy and RAG evaluation (Phases 3 and 4)
+├─ content/sops/             source SOPs (Phase 4)
+├─ templates/                transaction upload template (Phase 2)
+├─ infra/                    deploy notes and scripts (Phase 6)
+└─ docs/                     ROADMAP.md, this plan
+```
