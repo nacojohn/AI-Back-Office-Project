@@ -1,6 +1,7 @@
 /** The flags inbox and the full scan (docs/detection.md, batches 3a and 3c). Shared by
  *  the Flags and Overview pages, the scan button, the review form and tests. */
 
+import type { Source } from "@/lib/assistant";
 import type { Severity } from "@/lib/mock-data";
 import type { UploadJob } from "@/lib/upload";
 
@@ -62,9 +63,20 @@ export type FlagDetail = FlagSummary & {
   record: FlagRecord;
   related: FlagRecord[];
   citations: Citation[];
+  explanation: Explanation | null;
   other_flags: { id: string; title: string; severity: Severity; status: FlagStatus }[];
   review_note: string | null;
   reviewed_by: string | null;
+};
+
+/** Written by the answer model on first opening, then cached (docs/sop-links.md, 5a). */
+export type Explanation = {
+  text: string;
+  steps: { text: string; cite: string }[];
+  sources: Source[];
+  model: string | null;
+  written_at: string | null;
+  current: boolean; // written from the active SOP index
 };
 
 export type ScanJob = Omit<UploadJob, "result"> & {
@@ -201,6 +213,69 @@ export async function reviewFlag(
   }
   if (res.ok) return { ok: true, flag: (await res.json()) as FlagDetail };
   return { ok: false, error: await errorText(res, "Saving the review") };
+}
+
+export type ExplainResult = { ok: true; explanation: Explanation } | { ok: false; error: string };
+
+/** What the server reports while it writes (docs/sop-links.md, 5a). */
+export type ExplainEvent =
+  | { type: "sections"; sources: Source[] }
+  | { type: "writing"; model: string | null }
+  | { type: "failed"; model: string | null; message: string }
+  | { type: "done"; explanation: Explanation }
+  | { type: "error"; message: string };
+
+/** The flag's explanation and next steps: the cached ones, or written now, which can
+ *  take from a few seconds to a minute. Each step of the writing is passed to
+ *  `onProgress` as it happens. `again` writes them anew. */
+export async function explainFlag(
+  id: string,
+  again = false,
+  onProgress: (event: ExplainEvent) => void = () => {},
+  fetchFn: typeof fetch = fetch,
+): Promise<ExplainResult> {
+  let res: Response;
+  try {
+    const query = again ? "?again=true" : "";
+    res = await fetchFn(`/api/backend/flags/${encodeURIComponent(id)}/explanation${query}`, { method: "POST" });
+  } catch {
+    return { ok: false, error: OFFLINE };
+  }
+  if (!res.ok || !res.body) return { ok: false, error: await errorText(res, "Explaining the flag") };
+
+  let result: ExplainResult | null = null;
+  const take = (line: string) => {
+    if (!line.trim()) return;
+    const event = JSON.parse(line) as ExplainEvent;
+    if (event.type === "done") result = { ok: true, explanation: event.explanation };
+    else if (event.type === "error") result = { ok: false, error: event.message };
+    onProgress(event);
+  };
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffered = "";
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffered += value;
+      const lines = buffered.split("\n");
+      buffered = lines.pop() ?? "";
+      lines.forEach(take);
+    }
+    take(buffered);
+  } catch {
+    return { ok: false, error: "The connection dropped while the explanation was written. Try again." };
+  }
+  return result ?? { ok: false, error: "The explanation was cut off. Try again." };
+}
+
+/** The writer's name for people: "Claude Haiku", "Gemini Flash", or the model id. */
+export function writerName(model: string | null): string {
+  if (!model) return "the assistant";
+  if (model.startsWith("claude-haiku")) return "Claude Haiku";
+  if (model.startsWith("claude")) return "Claude";
+  if (/^gemini-[\d.]+-flash/.test(model)) return "Gemini Flash";
+  return model;
 }
 
 export type StartScanResult = { ok: true; job: ScanJob } | { ok: false; error: string };

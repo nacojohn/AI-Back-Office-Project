@@ -52,6 +52,13 @@ def _wait(resp: httpx.Response | None, attempt: int) -> float:
     return min(max(backoff, asked + 1) if asked is not None else backoff, MAX_WAIT)
 
 
+def _hopeless(resp: httpx.Response) -> bool:
+    """Google asks for a longer wait than we would ever make, such as a free-tier daily
+    quota used up until tomorrow: answer now rather than retry in vain."""
+    asked = retry_delay(resp)
+    return asked is not None and asked > MAX_WAIT
+
+
 def send(http: httpx.Client, method: str, url: str, *, what: str, **kwargs) -> httpx.Response:
     """Sends one request, retrying on 429, 5xx and dropped connections. Returns the
     last answer, which may still be an error; `what` names the call in messages."""
@@ -64,7 +71,7 @@ def send(http: httpx.Client, method: str, url: str, *, what: str, **kwargs) -> h
                 raise GoogleApiError(f"Could not reach {what}: {e}") from e
             SLEEP(_wait(None, attempt))
             continue
-        if resp.status_code not in RETRY_STATUSES or last:
+        if resp.status_code not in RETRY_STATUSES or last or _hopeless(resp):
             return resp
         SLEEP(_wait(resp, attempt))
     raise AssertionError("unreachable")
@@ -88,7 +95,7 @@ def open_stream(
             return resp
         resp.read()  # an error's body is small; read it for the message or retry delay
         resp.close()
-        if resp.status_code not in RETRY_STATUSES or last:
+        if resp.status_code not in RETRY_STATUSES or last or _hopeless(resp):
             return resp
         SLEEP(_wait(resp, attempt))
     raise AssertionError("unreachable")

@@ -346,3 +346,22 @@ def test_sync_job_lookups(api, sessions):
     upload = running(sessions, "upload")
     assert api.get(f"/sync/jobs/{upload.id}", headers=headers()).status_code == 404
     assert api.get("/sync/jobs/latest", headers=headers()).json() is None
+
+
+def test_a_bills_payment_link_is_kept_as_a_bill_payment():
+    """A bill's LinkedTxn says how it was paid; the cache keeps BillPayment, the entity
+    the payment is read and cached as (found in Phase 5)."""
+    bill = {
+        "Id": "1",
+        "TxnDate": "2026-11-03",
+        "LinkedTxn": [
+            {"TxnId": "7", "TxnType": "BillPaymentCheck"},
+            {"TxnId": "8", "TxnType": "BillPaymentCreditCard"},
+            {"TxnId": "9", "TxnType": "PurchaseOrder"},
+        ],
+    }
+    assert sync_module.fields("Bill", bill)["linked"] == [
+        {"type": "BillPayment", "id": "7"},
+        {"type": "BillPayment", "id": "8"},
+        {"type": "PurchaseOrder", "id": "9"},
+    ]

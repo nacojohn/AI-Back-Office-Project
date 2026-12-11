@@ -1,23 +1,32 @@
-"""The flags inbox (docs/detection.md, batch 3c). Any signed-in user: Staff view flags
-and confirm or dismiss them. Reads only the app's database, never QuickBooks."""
+"""The flags inbox (docs/detection.md, batch 3c) and each flag's explanation
+(docs/sop-links.md, 5a). Any signed-in user: Staff view flags, have them explained and
+confirm or dismiss them. Reads only the app's database, never QuickBooks."""
 
-import re
 from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
 
+import anthropic
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
+from app.config import Settings, get_settings
 from app.db.models import Flag, Job, QboTransaction, User
-from app.db.session import get_db
+from app.db.session import get_db, get_sessions
 from app.detection.catalog import CHECKS, SEVERITY_ORDER
 from app.detection.scan import KIND as SCAN
-from app.qbo.sync import TEMPLATE_TYPE
+from app.google_api import get_google_http
+from app.llm import writers
+from app.qbo.sync import TEMPLATE_TYPE, link_entity
+from app.rag import explain
+from app.rag.answer import event
 from app.rag.index import active_index
 from app.rag.search import sections_of
+from app.routers.assistant import NO_INDEX, get_claude_client
 from app.security import Caller, get_caller, require_internal_secret
 from app.uploads.job import _aware, job_view
 
@@ -25,8 +34,6 @@ router = APIRouter(prefix="/flags", tags=["flags"], dependencies=[Depends(requir
 
 STATUSES = ("open", "confirmed", "dismissed")
 NOTE_MAX = 1000
-# "FIN-02, Section 2", "FIN-01, Sections 2 and 5"
-CITATION = re.compile(r"([A-Z]+-\d+),\s*Sections?\s+([\d,\sand]+)")
 
 Status = Literal["open", "confirmed", "dismissed"]
 Severity = Literal["high", "medium", "low"]
@@ -103,7 +110,7 @@ def list_flags(
 
 
 def _unpaid(bill: QboTransaction) -> bool:
-    return not any(link.get("type") == "BillPayment" for link in bill.linked or [])
+    return not any(link_entity(link.get("type")) == "BillPayment" for link in bill.linked or [])
 
 
 @router.get("/summary")
@@ -160,7 +167,7 @@ def _state(db: Session, t: QboTransaction) -> str:
     """Where the record stands: paid or not, what it pays."""
     if t.deleted_at:
         return "Deleted in QuickBooks"
-    links = [(link.get("type"), link.get("id")) for link in t.linked or []]
+    links = [(link_entity(link.get("type")), link.get("id")) for link in t.linked or []]
     if t.qbo_type == "Bill":
         pays = [p for kind, i in links if kind == "BillPayment" and (p := _cached(db, kind, i))]
         if pays:
@@ -216,23 +223,57 @@ def record(db: Session, qbo_type: str, qbo_id: str, txn_id: str | None = None) -
 
 def citations(db: Session, citation: str | None) -> list[dict]:
     """The SOP sections a flag cites, quoted from the active index when it has them."""
-    if not citation:
-        return []
-    index = active_index(db)
+    index = active_index(db) if citation else None
     out = []
-    for code, numbers in CITATION.findall(citation):
-        for number in (int(n) for n in re.findall(r"\d+", numbers)):
-            hits = sections_of(db, index, code, number) if index else []
-            out.append(
-                {
-                    "tag": f"{code} §{number}",
-                    "title": hits[0].title if hits else None,
-                    "section": hits[0].section if hits else None,
-                    "text": "\n".join(h.text for h in hits) or None,
-                    "link": hits[0].link if hits else None,
-                }
-            )
+    for code, number in explain.cited(citation):
+        hits = sections_of(db, index, code, number) if index else []
+        out.append(
+            {
+                "tag": f"{code} §{number}",
+                "title": hits[0].title if hits else None,
+                "section": hits[0].section if hits else None,
+                "text": "\n".join(h.text for h in hits) or None,
+                "link": hits[0].link if hits else None,
+            }
+        )
     return out
+
+
+def explanation_view(db: Session, flag: Flag) -> dict | None:
+    """The cached explanation, and whether it came from the active SOP index."""
+    if not flag.explanation:
+        return None
+    index = active_index(db)
+    return {
+        "text": flag.explanation,
+        "steps": flag.next_steps or [],
+        "sources": flag.explained_sources or [],
+        "model": flag.explained_by,
+        "written_at": _iso(flag.explained_at),
+        "current": index is not None and flag.explained_index == index.id,
+    }
+
+
+def facts(db: Session, flag: Flag) -> dict:
+    """What the explanation writer is told about the flag: what the flag card shows."""
+    d = flag.details or {}
+    shown = {"title", "reason", "txn_id", "date", "party", "amount"}
+
+    def card(r: dict) -> dict:
+        drop = {"qbo_type", "qbo_id", "found", "deleted"}
+        return {k: v for k, v in r.items() if k not in drop and v not in (None, [], "")}
+
+    return {
+        "check": _title(flag),
+        "severity": flag.severity,
+        "reason": d.get("reason"),
+        "numbers": {k: v for k, v in d.items() if k not in shown},
+        "flagged": card(record(db, flag.qbo_txn_type, flag.qbo_txn_id)),
+        "related": [
+            card(record(db, r.get("type"), r.get("id"), r.get("txn_id")))
+            for r in flag.related_txn_ids or []
+        ],
+    }
 
 
 def _load(db: Session, flag_id: UUID) -> Flag:
@@ -267,6 +308,7 @@ def detail(db: Session, flag: Flag) -> dict:
             for r in flag.related_txn_ids or []
         ],
         "citations": citations(db, flag.sop_citation),
+        "explanation": explanation_view(db, flag),
         "other_flags": [
             {"id": str(o.id), "title": _title(o), "severity": o.severity, "status": o.status}
             for o in sorted(others, key=lambda o: SEVERITY_ORDER.get(o.severity, 9))
@@ -318,3 +360,72 @@ def review_flag(
         flag.reviewed_at = datetime.now(UTC)
     db.commit()
     return detail(db, flag)
+
+
+@router.post("/{flag_id}/explanation")
+def explain_flag(
+    flag_id: UUID,
+    again: bool = Query(default=False, description="Write it again even if cached"),
+    _: Caller = Depends(get_caller),
+    db: Session = Depends(get_db),
+    sessions: sessionmaker = Depends(get_sessions),
+    settings: Settings = Depends(get_settings),
+    http: httpx.Client = Depends(get_google_http),
+    claude: anthropic.Anthropic | None = Depends(get_claude_client),
+) -> StreamingResponse:
+    """The flag's explanation and next steps, as newline-delimited JSON events so the
+    page can show progress: "sections" (the SOP sections sent), then "writing" when a
+    model starts and "failed" when it fails and the next one tries, then "done" with the
+    explanation, or "error". Cached ones (from the active SOP index) are one "done".
+    No index, a missing section or an unknown flag are ordinary errors before it starts."""
+    flag = _load(db, flag_id)
+    index = active_index(db)
+    if index is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail=NO_INDEX)
+    if not again and flag.explanation and flag.explained_index == index.id:
+        return _ndjson(iter([event("done", explanation=explanation_view(db, flag))]))
+    try:
+        sections, own = explain.sections_for(db, index, flag.rule_id, flag.sop_citation)
+    except explain.ExplainError as e:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail=str(e)) from e
+    told = facts(db, flag)
+    order = writers.factories(writers.order(db, settings), settings, http, sessions, claude)
+    index_id = index.id
+    db.rollback()  # no transaction held open while the model writes
+    sent = list({h.tag: h.view() for h in sections}.values())
+
+    def progress():
+        yield event("sections", sources=sent)
+        guidance = None
+        try:
+            for item in explain.attempts(told, sections, own, order):
+                if isinstance(item, explain.Progress):
+                    yield event(item.kind, model=item.model, message=item.message)
+                else:
+                    guidance = item
+        except explain.ExplainError as e:
+            yield event("error", message=str(e))
+            return
+        with sessions() as s:  # the request's session may be closed by now
+            saved = s.get(Flag, flag_id)
+            if saved is None:
+                yield event("error", message="This flag no longer exists. Reload the page.")
+                return
+            saved.explanation = guidance.explanation
+            saved.next_steps = guidance.steps
+            saved.explained_sources = guidance.sources
+            saved.explained_by = guidance.model
+            saved.explained_at = datetime.now(UTC)
+            saved.explained_index = index_id
+            s.commit()
+            yield event("done", explanation=explanation_view(s, saved))
+
+    return _ndjson(progress())
+
+
+def _ndjson(events) -> StreamingResponse:
+    return StreamingResponse(
+        events,
+        media_type="application/x-ndjson",
+        headers={"cache-control": "no-store", "x-accel-buffering": "no"},
+    )

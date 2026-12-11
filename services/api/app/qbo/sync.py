@@ -95,6 +95,16 @@ def _money(value) -> Decimal | None:
         return None
 
 
+# A bill's LinkedTxn names its payment by how it was paid; the cache keeps it under
+# the entity it is read from, so a link can be looked up (found in Phase 5 on dev).
+LINK_ENTITY = {"BillPaymentCheck": "BillPayment", "BillPaymentCreditCard": "BillPayment"}
+
+
+def link_entity(txn_type: str | None) -> str | None:
+    """The cached type a link points at: "BillPaymentCheck" is a "BillPayment"."""
+    return LINK_ENTITY.get(txn_type or "", txn_type)
+
+
 def _amount(obj: dict) -> Decimal | None:
     if obj.get("TotalAmt") is not None:
         return _money(obj["TotalAmt"])
@@ -137,7 +147,7 @@ def _linked(obj: dict) -> list[dict]:
     for line in obj.get("Line") or []:
         links.extend(line.get("LinkedTxn") or [])
     for link in links:
-        item = {"type": link.get("TxnType"), "id": str(link.get("TxnId"))}
+        item = {"type": link_entity(link.get("TxnType")), "id": str(link.get("TxnId"))}
         if link.get("TxnId") and item not in out:
             out.append(item)
     return out

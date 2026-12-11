@@ -1,9 +1,10 @@
 "use client";
 
-import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { ArrowRightIcon, ChatIcon, ChevronRightIcon } from "@/components/icons";
-import { ask, blocks, citedSources, historyOf, type Inline, type Message, type Source } from "@/lib/assistant";
+import { Parts, SourceLink } from "@/components/citations";
+import { ask, blocks, citedSources, historyOf, type Message } from "@/lib/assistant";
 import { getChat, NO_MESSAGES, startAnswer, subscribeChat } from "@/lib/chat-store";
 import {
   ANSWER_MAX,
@@ -24,38 +25,6 @@ import type { SopStatus } from "@/lib/sop";
 
 function Bubble({ children }: { children: React.ReactNode }) {
   return <div className="flex flex-col gap-2.5 rounded-xl bg-canvas px-3.5 py-3">{children}</div>;
-}
-
-function SourceLink({ source, tag }: { source: Source | null; tag: string }) {
-  const className =
-    "inline-block whitespace-nowrap rounded-md bg-brand-50 px-1.5 py-px text-xs font-semibold text-brand";
-  const label = source?.section ? `${source.title}, ${source.section}` : (source?.title ?? tag);
-  return source?.link ? (
-    <a href={source.link} target="_blank" rel="noreferrer" title={label} className={`${className} hover:underline`}>
-      {tag}
-    </a>
-  ) : (
-    <span title={label} className={className}>
-      {tag}
-    </span>
-  );
-}
-
-function Parts({ parts }: { parts: Inline[] }) {
-  return parts.map((p, i) =>
-    p.kind === "bold" ? (
-      <strong key={i} className="font-semibold">
-        {p.text}
-      </strong>
-    ) : p.kind === "cite" ? (
-      <Fragment key={i}>
-        {" "}
-        <SourceLink source={p.source} tag={p.tag} />
-      </Fragment>
-    ) : (
-      <Fragment key={i}>{p.text}</Fragment>
-    ),
-  );
 }
 
 function Answer({ message }: { message: Message }) {

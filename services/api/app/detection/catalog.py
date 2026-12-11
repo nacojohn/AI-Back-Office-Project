@@ -102,6 +102,25 @@ CHECKS: dict[str, Check] = {
 
 SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2}
 
+# What to do next (docs/sop-links.md, "Sections sent"): the SOP sections, besides the
+# ones a flag cites, that the explanation's steps come from. Set by hand, like the limits.
+Section = tuple[str, int]  # SOP code and section number
+PROCEDURES: dict[str, tuple[Section, ...]] = {
+    "duplicate_payment": (("FIN-03", 2), ("FIN-03", 3)),
+    "split_under_limit": (("FIN-01", 2),),
+    "missing_approval": (("FIN-02", 4),),
+    "same_person": (("ONB-02", 4),),
+    "new_vendor_large": (("VEN-01", 3),),
+    "amount_spike": (("FIN-02", 3), ("FIN-03", 4)),
+    "unusual_combination": (("FIN-02", 5),),
+    "weekend_payment": (("FIN-01", 6), ("FIN-08", 3)),
+    "round_amount": (("FIN-03", 4),),
+    "payment_no_bill": (("FIN-01", 7), ("FIN-03", 3)),
+    "budget_overrun": (("FIN-04", 2),),
+}
+# Sent with every flag: reviewing a flag, flags and the payment run, and who's who.
+REVIEWING: tuple[Section, ...] = (("FIN-10", 5), ("FIN-10", 6), ("ONB-02", 2))
+
 
 @dataclass(frozen=True)
 class Limits:

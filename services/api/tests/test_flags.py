@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 import pytest
 from sqlalchemy import text
 
-from app.db.models import Flag, Job, SopChunk, SopIndex
+from app.db.models import Flag, Job, QboTransaction, SopChunk, SopIndex
 from app.detection.scan import scan
 from tests.fake_intuit import headers
 from tests.test_detection import cache, d
@@ -343,3 +343,16 @@ def test_only_an_admin_dismisses_a_high_flag(api, sessions, inbox):
         medium_id = str(medium.id)
     got = review(api, medium_id, "dismiss", "Weekend delivery agreed", access="staff").json()
     assert got["status"] == "dismissed"
+
+
+def test_a_bill_paid_by_check_is_paid_and_not_held(api, sessions, inbox):
+    """QuickBooks names a bill's payment link BillPaymentCheck (or BillPaymentCreditCard);
+    rows cached before sync renamed it must still read as paid (found in Phase 5)."""
+    with sessions() as db:
+        bill = db.get(QboTransaction, ("Bill", "2"))
+        bill.linked = [{"type": "BillPaymentCheck", "id": "7"}]
+        db.commit()
+    fid = flag_id(api, "duplicate_payment")
+    flagged = api.get(f"/flags/{fid}", headers=headers()).json()["record"]
+    assert flagged["state"] == "Paid Dec 3, 2026 by ACH"
+    assert api.get("/flags/summary", headers=headers()).json()["held_bills"] == 0

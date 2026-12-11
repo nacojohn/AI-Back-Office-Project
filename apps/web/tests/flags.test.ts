@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   canDismiss,
+  explainFlag,
   formatDay,
   getScanJob,
   inboxHref,
@@ -13,6 +14,8 @@ import {
   reviewFlag,
   severityLine,
   startScan,
+  writerName,
+  type Explanation,
   type FlagRecord,
   type ScanJob,
 } from "@/lib/flags";
@@ -189,5 +192,87 @@ describe("who dismisses", () => {
   it("shows the server's refusal", async () => {
     const detail = "Only an Admin can dismiss a High flag: FIN-10, Section 5 leaves it to the Controller.";
     expect(await reviewFlag(ID, "dismiss", "fine", respond(403, { detail }))).toEqual({ ok: false, error: detail });
+  });
+});
+
+describe("the explanation (docs/sop-links.md, 5a)", () => {
+  const EXPLANATION: Explanation = {
+    text: "The same bill twice [FIN-02 §2].",
+    steps: [{ text: "Compare the two bills.", cite: "FIN-03 §2" }],
+    sources: [{ tag: "FIN-02 §2", code: "FIN-02", title: "FIN-02 Bills", section: "Section 2: Entering", link: null }],
+    model: "claude-haiku-5-5",
+    written_at: "2026-12-11T15:00:00+00:00",
+    current: true,
+  };
+
+  const stream = (...events: object[]) =>
+    new Response(events.map((e) => JSON.stringify(e) + "\n").join(""), {
+      headers: { "content-type": "application/x-ndjson" },
+    });
+
+  it("asks for the cached one, or a new one when asked again", async () => {
+    const fetchFn = vi.fn<typeof fetch>(async () => stream({ type: "done", explanation: EXPLANATION }));
+    expect(await explainFlag(ID, false, undefined, fetchFn)).toEqual({ ok: true, explanation: EXPLANATION });
+    await explainFlag(ID, true, undefined, fetchFn);
+    expect(fetchFn.mock.calls.map(([url, init]) => [url, init?.method])).toEqual([
+      [`/api/backend/flags/${ID}/explanation`, "POST"],
+      [`/api/backend/flags/${ID}/explanation?again=true`, "POST"],
+    ]);
+  });
+
+  it("reports each step as it is written", async () => {
+    const steps = [
+      { type: "sections", sources: EXPLANATION.sources },
+      { type: "writing", model: "gemini-3.5-flash" },
+      { type: "failed", model: "gemini-3.5-flash", message: "Gemini's free tier is busy." },
+      { type: "writing", model: "claude-haiku-5-5" },
+      { type: "done", explanation: EXPLANATION },
+    ];
+    // Split mid-line, as a network might.
+    const text = steps.map((e) => JSON.stringify(e) + "\n").join("");
+    const body = new ReadableStream({
+      start(c) {
+        c.enqueue(new TextEncoder().encode(text.slice(0, 50)));
+        c.enqueue(new TextEncoder().encode(text.slice(50)));
+        c.close();
+      },
+    });
+    const seen: string[] = [];
+    const result = await explainFlag(ID, false, (e) => seen.push(e.type), async () => new Response(body));
+    expect(seen).toEqual(["sections", "writing", "failed", "writing", "done"]);
+    expect(result).toEqual({ ok: true, explanation: EXPLANATION });
+  });
+
+  it("passes on the server's message, or says what failed", async () => {
+    const failed = vi.fn<typeof fetch>(async () => stream({ type: "error", message: "Gemini's free tier is busy." }));
+    expect(await explainFlag(ID, false, undefined, failed)).toEqual({ ok: false, error: "Gemini's free tier is busy." });
+    const conflict = vi.fn<typeof fetch>(async () =>
+      Response.json({ detail: "The SOPs haven't been indexed yet." }, { status: 409 }),
+    );
+    expect(await explainFlag(ID, false, undefined, conflict)).toEqual({
+      ok: false,
+      error: "The SOPs haven't been indexed yet.",
+    });
+    const gone = vi.fn<typeof fetch>(async () => new Response("", { status: 404 }));
+    expect(await explainFlag(ID, false, undefined, gone)).toEqual({
+      ok: false,
+      error: "This flag no longer exists. Reload the page.",
+    });
+    const cut = vi.fn<typeof fetch>(async () => stream({ type: "sections", sources: [] }));
+    expect(await explainFlag(ID, false, undefined, cut)).toEqual({
+      ok: false,
+      error: "The explanation was cut off. Try again.",
+    });
+    const offline = vi.fn<typeof fetch>(async () => {
+      throw new TypeError("network");
+    });
+    expect((await explainFlag(ID, false, undefined, offline)).ok).toBe(false);
+  });
+
+  it("names the model that wrote it", () => {
+    expect(writerName("claude-haiku-5-5")).toBe("Claude Haiku");
+    expect(writerName("gemini-3.5-flash")).toBe("Gemini Flash");
+    expect(writerName("something-else")).toBe("something-else");
+    expect(writerName(null)).toBe("the assistant");
   });
 });

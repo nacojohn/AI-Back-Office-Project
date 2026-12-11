@@ -94,7 +94,7 @@ The Flags page shows one status at a time (Open, Confirmed, Dismissed, with coun
 - **Overview** now shows real numbers: open flags by severity, transactions cached, the last scan, and bills held from the payment run (unpaid bills with an open High flag, FIN-10, Section 6), with the four most urgent open flags. The menu's Flags badge counts open flags.
 - `flags.dismiss_reason` became `review_note` (0009), since confirming takes a note too.
 
-**Status:** 3c is done. Against the dev database the API gives 115 open flags (51 High, 44 Medium, 20 Low) and 17 bills held; a separation-of-duties flag quotes FIN-01, Section 4 from the index. The pages build and the web tests pass; the inbox has not yet been clicked through in a browser.
+**Status:** 3c is done. Against the dev database the API gives 115 open flags (51 High, 44 Medium, 20 Low) and 17 bills held (wrong: paid bills read as unpaid, fixed in Phase 5, docs/sop-links.md; really 0); a separation-of-duties flag quotes FIN-01, Section 4 from the index. The pages build and the web tests pass; the inbox has not yet been clicked through in a browser.
 
 ## Accuracy report (3d)
 

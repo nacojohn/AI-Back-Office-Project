@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { AssistantPanel } from "@/components/assistant-panel";
 import { SeverityLabel, SeverityPill } from "@/components/badges";
+import { FlagGuidance } from "@/components/flag-guidance";
 import { FlagReview } from "@/components/flag-review";
 import { ScanButton } from "@/components/scan-button";
 import type { User } from "@/lib/auth/core";
@@ -89,7 +90,6 @@ function Detail({ flag, access }: { flag: FlagDetail; access: "admin" | "staff" 
           <span className="text-[13px] text-muted">{reviewLine(flag)}</span>
         </div>
         <h2 className="font-display text-2xl font-semibold leading-[30px]">{flag.title}</h2>
-        {flag.reason && <p className="text-[15px] leading-6 text-body">{flag.reason}</p>}
         {flag.other_flags.length > 0 && (
           <p className="text-[13px] text-muted">
             Also flagged:{" "}
@@ -104,36 +104,38 @@ function Detail({ flag, access }: { flag: FlagDetail; access: "admin" | "staff" 
         )}
       </header>
 
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        <RecordCard heading="Flagged" record={flag.record} flagged />
-        {flag.related.map((r) => (
-          <RecordCard key={`${r.qbo_type}-${r.qbo_id}`} heading={heading} record={r} />
-        ))}
-      </div>
+      <FlagGuidance key={flag.id} id={flag.id} reason={flag.reason} initial={flag.explanation}>
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <RecordCard heading="Flagged" record={flag.record} flagged />
+          {flag.related.map((r) => (
+            <RecordCard key={`${r.qbo_type}-${r.qbo_id}`} heading={heading} record={r} />
+          ))}
+        </div>
 
-      {flag.citations.map((c) => (
-        <blockquote
-          key={c.tag}
-          className="flex flex-col gap-1.5 rounded-[10px] border border-line-soft bg-subtle px-4 py-3.5"
-        >
-          <span className="flex flex-wrap items-baseline justify-between gap-2">
-            <span className="text-xs font-semibold text-brand">
-              {c.tag}
-              {c.section ? ` · ${c.section.replace(/^Section \d+:\s*/, "")}` : ""}
+        {flag.citations.map((c) => (
+          <blockquote
+            key={c.tag}
+            className="flex flex-col gap-1.5 rounded-[10px] border border-line-soft bg-subtle px-4 py-3.5"
+          >
+            <span className="flex flex-wrap items-baseline justify-between gap-2">
+              <span className="text-xs font-semibold text-brand">
+                {c.tag}
+                {c.section ? ` · ${c.section.replace(/^Section \d+:\s*/, "")}` : ""}
+              </span>
+              {c.link && (
+                <a href={c.link} target="_blank" rel="noreferrer" className="text-xs">
+                  Open SOP
+                </a>
+              )}
             </span>
-            {c.link && (
-              <a href={c.link} target="_blank" rel="noreferrer" className="text-xs">
-                Open SOP
-              </a>
+            {c.text ? (
+              <span className="whitespace-pre-line text-sm leading-[21px] text-body">{c.text}</span>
+            ) : (
+              <span className="text-sm text-muted">This section isn&rsquo;t in the SOP index. An Admin can resync the SOPs.</span>
             )}
-          </span>
-          {c.text ? (
-            <span className="whitespace-pre-line text-sm leading-[21px] text-body">{c.text}</span>
-          ) : (
-            <span className="text-sm text-muted">This section isn&rsquo;t in the SOP index. An Admin can resync the SOPs.</span>
-          )}
-        </blockquote>
-      ))}
+          </blockquote>
+        ))}
+      </FlagGuidance>
 
       {flag.review_note && (
         <p className="rounded-[10px] border border-line px-4 py-3 text-sm">

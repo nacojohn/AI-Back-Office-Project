@@ -106,8 +106,18 @@ class Flag(Base):
     # title, reason, txn_id, date, party, amount, and the check's own numbers
     details: Mapped[dict] = mapped_column(JSON, default=dict)
     related_txn_ids: Mapped[list] = mapped_column(JSON, default=list)  # [{"type", "id", "txn_id"}]
-    explanation: Mapped[str | None] = mapped_column(Text)
     sop_citation: Mapped[str | None] = mapped_column(String(255))
+    # Written by the answer model on first opening (docs/sop-links.md, 5a), then cached:
+    # the explanation, "What should I do?" ([{"text", "cite"}]), the sections they cite
+    # (as Hit.view() gives them), the model, when, and the SOP index they came from.
+    explanation: Mapped[str | None] = mapped_column(Text)
+    next_steps: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
+    explained_sources: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
+    explained_by: Mapped[str | None] = mapped_column(String(64))
+    explained_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    explained_index: Mapped[UUID | None] = mapped_column(
+        ForeignKey("sop_indexes.id", ondelete="SET NULL")
+    )
     # Why it was dismissed (required) or a note on confirming (optional)
     review_note: Mapped[str | None] = mapped_column(Text)
     reviewed_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))

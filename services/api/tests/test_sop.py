@@ -208,6 +208,20 @@ def test_gemini_429_is_retried_after_the_delay_it_asks_for(google, ghttp, monkey
     assert waits == [1.0, 18.0]  # backoff, then Gemini's retryDelay plus a second
 
 
+def test_a_quota_used_up_until_tomorrow_is_not_retried(google, ghttp, monkeypatch):
+    """Gemini's free-tier daily limit asks for a wait of hours: give up at once rather
+    than spend minutes retrying (found in Phase 5, on dev)."""
+    from app import google_api
+
+    waits = []
+    monkeypatch.setattr(google_api, "SLEEP", waits.append)
+    google.embed_queue += [too_many("34729.06s")]
+    encoder = GeminiEncoder(ghttp, "gemini-key", "gemini-embedding-001")
+    with pytest.raises(google_api.GoogleApiError, match="free-tier limit"):
+        encoder.embed(["a"], "RETRIEVAL_QUERY")
+    assert len(google.calls("embed")) == 1 and waits == []
+
+
 def test_embeddings_are_paced_by_texts_per_minute():
     clock = Clock()
     pacer = TextPacer(90, clock, clock.sleep)
