@@ -1,16 +1,17 @@
 """Gemini through its REST API (docs/assistant.md). Only synthetic company data is
 sent: on the free tier Google may use inputs to improve its products."""
 
+import json
 import math
 import threading
 import time
 from collections import deque
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from typing import Literal
 
 import httpx
 
-from app.google_api import GoogleApiError, error_detail, send
+from app.google_api import GoogleApiError, error_detail, open_stream, send
 
 API = "https://generativelanguage.googleapis.com/v1beta"
 DIMENSIONS = 768
@@ -85,15 +86,18 @@ class GeminiEncoder:
         self.requests = 0  # HTTP requests
         self.texts = 0  # what the free tier counts
 
-    def embed(self, texts: Sequence[str], task: Task) -> list[list[float]]:
+    def embed(self, texts: Sequence[str], task: Task, pace: bool = True) -> list[list[float]]:
+        """`pace=False` for a question: the pacer keeps resyncs at 90 texts a minute so
+        that questions have the rest of the free tier's 100."""
         vectors: list[list[float]] = []
         for start in range(0, len(texts), BATCH):
-            vectors += self._batch(texts[start : start + BATCH], task)
+            vectors += self._batch(texts[start : start + BATCH], task, pace)
         return vectors
 
-    def _batch(self, texts: Sequence[str], task: Task) -> list[list[float]]:
+    def _batch(self, texts: Sequence[str], task: Task, pace: bool) -> list[list[float]]:
         model = f"models/{self.name}"
-        PACER.wait(len(texts))
+        if pace:
+            PACER.wait(len(texts))
         resp = send(
             self.http,
             "POST",
@@ -131,3 +135,73 @@ class GeminiEncoder:
         if any(len(v) != DIMENSIONS for v in vectors):
             raise GeminiError(f"Gemini returned vectors that are not {DIMENSIONS} long.")
         return vectors
+
+
+BUSY = (
+    "Gemini's free tier is busy or used up for now. Try again in a minute, or tomorrow "
+    "if today's requests are used up."
+)
+
+
+class GeminiGenerator:
+    """Writes text with a Gemini Flash model, streamed as it is written."""
+
+    def __init__(
+        self,
+        http: httpx.Client,
+        api_key: str,
+        model: str,
+        thinking: str = "low",
+        on_request: Callable[[], None] = lambda: None,
+    ):
+        if not api_key:
+            raise GeminiError("GEMINI_API_KEY is not set, so the assistant can't answer.")
+        if not model:
+            raise GeminiError("GEMINI_MODEL is not set, so the assistant can't answer.")
+        self.http = http
+        self.api_key = api_key
+        self.name = model
+        self.thinking = thinking
+        self.on_request = on_request
+
+    def stream(self, system: str, contents: list[dict]) -> Iterator[str]:
+        """Yields the answer's text in pieces. `contents` are Gemini turns:
+        {"role": "user" | "model", "parts": [{"text": ...}]}."""
+        config: dict = {"temperature": 0.2}
+        if self.thinking:
+            config["thinkingConfig"] = {"thinkingLevel": self.thinking}
+        resp = open_stream(
+            self.http,
+            "POST",
+            f"{API}/models/{self.name}:streamGenerateContent",
+            what="Gemini",
+            params={"alt": "sse"},
+            headers={"x-goog-api-key": self.api_key},
+            json={
+                "systemInstruction": {"parts": [{"text": system}]},
+                "contents": contents,
+                "generationConfig": config,
+            },
+        )
+        if resp.status_code in (429, 503):
+            raise GeminiError(f"{BUSY} Gemini said: {error_detail(resp)}")
+        if resp.status_code >= 400:
+            raise GeminiError(
+                f"Gemini refused the request ({resp.status_code}): {error_detail(resp)}"
+            )
+        self.on_request()
+        try:
+            for line in resp.iter_lines():
+                if not line.startswith("data:"):
+                    continue
+                event = json.loads(line[5:])
+                if "error" in event:
+                    raise GeminiError(f"Gemini stopped: {event['error'].get('message', '')}")
+                for candidate in event.get("candidates", [])[:1]:
+                    for part in (candidate.get("content") or {}).get("parts", []):
+                        if part.get("text") and not part.get("thought"):
+                            yield part["text"]
+        except httpx.TransportError as e:
+            raise GeminiError(f"Gemini stopped answering: {e}") from e
+        finally:
+            resp.close()

@@ -70,6 +70,30 @@ def send(http: httpx.Client, method: str, url: str, *, what: str, **kwargs) -> h
     raise AssertionError("unreachable")
 
 
+def open_stream(
+    http: httpx.Client, method: str, url: str, *, what: str, **kwargs
+) -> httpx.Response:
+    """Like `send`, for a streamed answer: retries until the answer's status is final,
+    then returns it open, before its body is read. The caller closes it."""
+    for attempt in range(ATTEMPTS):
+        last = attempt == ATTEMPTS - 1
+        try:
+            resp = http.send(http.build_request(method, url, **kwargs), stream=True)
+        except httpx.TransportError as e:
+            if last:
+                raise GoogleApiError(f"Could not reach {what}: {e}") from e
+            SLEEP(_wait(None, attempt))
+            continue
+        if resp.status_code < 400:
+            return resp
+        resp.read()  # an error's body is small; read it for the message or retry delay
+        resp.close()
+        if resp.status_code not in RETRY_STATUSES or last:
+            return resp
+        SLEEP(_wait(resp, attempt))
+    raise AssertionError("unreachable")
+
+
 def error_detail(resp: httpx.Response) -> str:
     """Google's own message from an error answer, if it has one."""
     try:

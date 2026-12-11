@@ -453,6 +453,8 @@ def test_status_before_any_index(api):
         "encoder": "gemini-embedding-001",
         "active": None,
         "latest": None,
+        "generator": "gemini-3.5-flash",
+        "usage": {},
     }
 
 

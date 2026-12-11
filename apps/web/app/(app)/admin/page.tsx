@@ -6,7 +6,7 @@ import { listOpenInvites, listUsers, type User } from "@/lib/auth/core";
 import { requireAdmin } from "@/lib/auth/session";
 import { callBackend } from "@/lib/backend";
 import { isConnectResult, type QboStatus } from "@/lib/qbo";
-import type { SopStatus } from "@/lib/sop";
+import { type SopStatus, usageLabel } from "@/lib/sop";
 
 function Panel({ title, badge, action, children }: {
   title: string;
@@ -26,10 +26,12 @@ function Panel({ title, badge, action, children }: {
   );
 }
 
-const encoders = [
-  { name: "gemini-embedding-001", detail: "Primary · free tier · 312 of 1,000 requests used today", selected: true },
-  { name: "OpenAI text-embedding-3-small", detail: "Backup · paid per token · spend limit $5 a month", selected: false },
-];
+function encoders(embedded: string) {
+  return [
+    { name: "gemini-embedding-001", detail: `Primary · free tier · ${embedded}`, selected: true },
+    { name: "OpenAI text-embedding-3-small", detail: "Backup · paid per token · spend limit $5 a month", selected: false },
+  ];
+}
 
 /** The SOP index and the latest resync, or null when the backend can't be reached. */
 async function sopStatus(admin: User): Promise<SopStatus | null> {
@@ -61,6 +63,7 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
     qboStatus(admin),
     sopStatus(admin),
   ]);
+  const usage = usageLabel(sop?.usage);
   return (
     <main className="flex min-w-0 max-w-[1180px] flex-1 flex-col gap-5 px-10 py-8">
       <h1 className="font-display text-[30px] font-semibold leading-[38px]">Admin settings</h1>
@@ -73,7 +76,7 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
         <Panel title="Models">
           <fieldset className="flex flex-col gap-2">
             <legend className="pb-1.5 text-sm font-medium">Encoder for SOP search</legend>
-            {encoders.map((e) => (
+            {encoders(usage.embed).map((e) => (
               <label
                 key={e.name}
                 className="flex items-start gap-2.5 rounded-[10px] border border-field p-3 text-sm has-[:checked]:border-2 has-[:checked]:border-brand has-[:checked]:bg-brand-50"
@@ -90,7 +93,8 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
           <div className="flex flex-col gap-0.5 text-sm">
             <span className="font-medium">Generator</span>
             <span className="text-muted">
-              Gemini Flash, free tier. Writes flag explanations, assistant answers and email drafts.
+              {sop?.generator ?? "Gemini Flash"}, free tier · {usage.generate}. Writes assistant answers, flag
+              explanations and email drafts.
             </span>
           </div>
         </Panel>

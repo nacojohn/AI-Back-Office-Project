@@ -30,6 +30,9 @@ class FakeGoogle:
         self.page_size = 100
         self.queue: list[httpx.Response] = []  # canned answers served first
         self.embed_queue: list[httpx.Response] = []  # canned answers to Gemini only
+        # What Gemini writes next, in pieces, or a canned answer; else it cites the
+        # first section it was sent.
+        self.generate_queue: list[list[str] | httpx.Response] = []
         self.seq = 0
 
     # Arranging Drive
@@ -66,7 +69,7 @@ class FakeGoogle:
     # Reading what was asked
 
     def calls(self, kind: str) -> list[httpx.Request]:
-        """kind: list | export | media | embed"""
+        """kind: list | export | media | embed | generate"""
         return [r for r in self.requests if self.kind(r) == kind]
 
     def embedded_texts(self) -> list[str]:
@@ -81,6 +84,8 @@ class FakeGoogle:
         path = request.url.path
         if path.endswith(":batchEmbedContents"):
             return "embed"
+        if path.endswith(":streamGenerateContent"):
+            return "generate"
         if path.endswith("/export"):
             return "export"
         if path == "/drive/v3/files":
@@ -98,6 +103,8 @@ class FakeGoogle:
             return self.embed_queue.pop(0)
         if kind == "embed":
             return self.embed(request)
+        if kind == "generate":
+            return self.generate(request)
         if request.headers.get("authorization") != "Bearer test-token":
             return httpx.Response(401, json={"error": {"message": "Invalid Credentials"}})
         params = {k: v[0] for k, v in parse_qs(urlparse(str(request.url)).query).items()}
@@ -135,6 +142,28 @@ class FakeGoogle:
             assert item["taskType"] in ("RETRIEVAL_DOCUMENT", "RETRIEVAL_QUERY")
             out.append({"values": fake_vector(item["content"]["parts"][0]["text"])})
         return httpx.Response(200, json={"embeddings": out})
+
+    def generate(self, request: httpx.Request) -> httpx.Response:
+        if request.headers.get("x-goog-api-key") != "gemini-key":
+            return httpx.Response(400, json={"error": {"message": "API key not valid."}})
+        assert request.url.params["alt"] == "sse"
+        answer = self.generate_queue.pop(0) if self.generate_queue else None
+        if isinstance(answer, httpx.Response):
+            return answer
+        if answer is None:
+            prompt = json.loads(request.content)["contents"][-1]["parts"][0]["text"]
+            first = re.search(r'cite="([^"]+)"', prompt).group(1)
+            answer = ["The answer ", f"is here [{first}]."]
+        return httpx.Response(200, content=sse(answer))
+
+
+def sse(pieces: list[str]) -> bytes:
+    """Gemini's streamed answer: one server-sent event per piece, with a thought first."""
+    events = [{"candidates": [{"content": {"parts": [{"text": "thinking", "thought": True}]}}]}]
+    events += [
+        {"candidates": [{"content": {"parts": [{"text": p}], "role": "model"}}]} for p in pieces
+    ]
+    return "".join(f"data: {json.dumps(e)}\r\n\r\n" for e in events).encode()
 
 
 def too_many(retry_delay: str | None = None) -> httpx.Response:

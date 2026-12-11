@@ -50,14 +50,16 @@ The SOPs were checked against the test data's rules (docs/generator.md) before t
 
 ## Answers (4c)
 
-- `POST /assistant/ask` (any signed-in user) takes the question and the last few turns of the conversation, which the browser keeps.
-- **Search:** the question is embedded with the encoder that built the active index, never the setting, so a question asked during an encoder switch still matches. The 6 closest sections are taken by cosine distance.
-- **Refusal without a request:** if even the closest section is too far from the question (a threshold tuned on the test set), the answer is a refusal and Gemini is not called.
-- **Generation:** Gemini Flash (`GEMINI_MODEL`; the current model name is checked against Gemini's model list when this batch is built) gets the sections and is told to answer only from them, cite each fact as `[FIN-01 §3]`, and say plainly when the SOPs don't cover the question, naming who to ask from ONB-02 when the SOPs say who owns the topic.
-- **Checked citations:** the server keeps only citations that match a section that was sent; any other is removed. The answer's sources are those sections, with their Drive links.
-- **Streaming:** the reply is a stream of events: the sources first, then the text as it is written, then the end. The Next.js `/api/backend` proxy already passes a streamed body through.
-- **The panel:** the assistant panel on each page becomes a real chat, with the sources as links. Phase 5's "What should I do?" uses the same endpoint.
-- **Limits:** a 429 from Gemini is retried with backoff, then answered with a plain message. Each request is counted in `ai_usage`, and the Admin page shows today's counts in place of the sample "312 of 1,000".
+- `POST /assistant/ask` (any signed-in user) takes the question (up to 1,000 characters) and the conversation so far, which the browser keeps; the last 6 turns are used.
+- **Search:** the question is embedded with the encoder that built the active index, never the setting, so a question asked during an encoder switch still matches. A follow-up is embedded after the previous question ("Who approves $3,200?" then "And over $5,000?"). Question embeddings skip the resync pacer, which keeps resyncs to 90 of the free tier's 100 texts a minute. The 6 closest sections are taken by cosine distance (pgvector's HNSW index; the tests' SQLite compares in Python). No index, or a failed embedding, is an ordinary error (409 or 503) before the answer starts.
+- **Refusal without a request:** if even the closest section is further than `SOP_REFUSE_DISTANCE` (0.45), the answer is a refusal and Gemini is not called. Measured on the dev index (2026-12-11): the 31 answerable questions' closest section is 0.20 to 0.30 away, the 9 unanswerable ones 0.36 to 0.42, off-topic questions ("Write me a poem about cats") 0.46 and up. The unanswerable test-set questions are on-topic (dress code, parental leave), so they go to Gemini, which can name who to ask; the threshold only stops questions that have nothing to do with the SOPs.
+- **Generation:** `gemini-3.5-flash` (`GEMINI_MODEL`), with `thinkingLevel` low (`GEMINI_THINKING`) and temperature 0.2. Checked against Gemini's model list on 2026-12-11: 3.7 and 3.8 Flash were listed but answered 503 "high demand" that day, and 2.5 Flash is closed to new users. Gemini gets the 6 sections plus ONB-02, Section 2 (key roles, always sent), each labelled with its citation, and is told to answer only from them, cite each fact as `[FIN-01 §3]`, and begin with "The SOPs don't cover this." when they don't, naming who to ask from ONB-02. A reply that begins that way is marked refused.
+- **Checked citations:** as the text streams, the server holds back any `[...]` until it closes and keeps only citations that match a section that was sent; any other is removed (`[FIN-01, Section 3]` is read as `[FIN-01 §3]`, and brackets that aren't citations, such as `[Full Name]`, pass through). A section without a code or number is cited by its title.
+- **Streaming:** the reply is newline-delimited JSON (`application/x-ndjson`): `sources` (the sections sent, with their Drive links), then `text` pieces, then `end` (`refused`, `cited`, `removed`, `gemini`), or `error` with a plain message. The Next.js `/api/backend` proxy passes the streamed body through.
+- **The panel:** the assistant panel on each page is a real chat. Citations show as links to the SOP in Drive, and the sections an answer cites are listed under it. The conversation is kept in the browser tab (sessionStorage), so it follows the person between pages and an answer keeps streaming after they move on; Sign out clears it. The static role question and checklist were removed until 4d builds them. Phase 5's "What should I do?" uses the same endpoint.
+- **Limits:** a 429 or 503 from Gemini is retried with backoff (up to 5 tries, honouring `retryDelay`), then answered with a plain message. Each question embedding and each answer Gemini starts is counted in `ai_usage` (`embed` counts texts, `generate` answers); `GET /sop/status` gives an Admin today's counts and the model, which the Admin "Models" panel shows in place of the sample "312 of 1,000".
+- **Latency:** on 2026-12-11 Gemini was under heavy load: the first text came after 4 to 127 seconds, at either thinking level, with the same answers. The panel says "Searching the SOPs…" then "Writing the answer…". Scoring (4f) decides whether `minimal` thinking is good enough.
+- **Code:** `app/rag/search.py`, `app/rag/answer.py` (prompt, citation filter, events), `app/llm/gemini.py` (`GeminiGenerator`), `app/google_api.py` (`open_stream`), `app/routers/assistant.py`; tests in `tests/test_assistant.py`. Web: `lib/assistant.ts`, `lib/chat-store.ts`, `components/assistant-panel.tsx`.
 
 ## Onboarding (4d)
 
@@ -95,7 +97,9 @@ Each batch is tested against a fake Gemini and a fake Drive, as upload is tested
 | Variable | Value |
 | --- | --- |
 | `GEMINI_API_KEY` | From Google AI Studio |
-| `GEMINI_MODEL` | Gemini Flash model name |
+| `GEMINI_MODEL` | Gemini Flash model name (`gemini-3.5-flash`) |
+| `GEMINI_THINKING` | `minimal`, `low` (default), `medium` or `high` |
+| `SOP_REFUSE_DISTANCE` | Refuse without Gemini beyond this cosine distance (0.45) |
 | `GEMINI_EMBED_MODEL` | `gemini-embedding-001` |
 | `GOOGLE_SERVICE_ACCOUNT_FILE` | Path to the service account's JSON key |
 | `SOP_FOLDER_ID` | The SOPs folder |

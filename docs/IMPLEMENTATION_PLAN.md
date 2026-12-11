@@ -15,7 +15,7 @@ Last updated: Dec 10, 2026
 | 1. Accounts | Done | `dev` · 81327bc |
 | 2. Data in | Done: generator, upload checks, QuickBooks connection, writing, labels upload, reset (not yet run on the sandbox) and reading back through change data capture ([upload.md](upload.md)) | `dev` |
 | 3. Module 1: detection | Not started (after Phase 4) | |
-| 4. Module 2: assistant | In progress: planned ([assistant.md](assistant.md)); 4a test set and 4b index done (19 SOPs, 112 sections on dev); 4c answers next | |
+| 4. Module 2: assistant | In progress: planned ([assistant.md](assistant.md)); 4a test set, 4b index (19 SOPs, 112 sections on dev) and 4c answers done; 4d onboarding next | |
 | 5. SOPs linked to flags | Not started | |
 | 6. Event checks and deploy | Not started | |
 

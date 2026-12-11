@@ -19,11 +19,16 @@ class Settings(BaseSettings):
 
     # SOP and onboarding assistant (docs/assistant.md, Phase 4).
     gemini_api_key: str = ""
-    gemini_model: str = ""
+    gemini_model: str = "gemini-3.5-flash"  # answers; checked against the model list in 4c
+    gemini_thinking: str = "low"  # thinkingLevel: minimal | low | medium | high; "" = default
     gemini_embed_model: str = "gemini-embedding-001"
     google_service_account_file: str = ""  # JSON key of the read-only Drive account
     sop_folder_id: str = ""
     sop_test_set_id: str = ""  # scoring only (tools/eval)
+    # Refuse without asking Gemini when even the closest section is further than this
+    # (cosine distance). Tuned on the test set: answerable questions 0.20 to 0.30,
+    # unanswerable 0.36 to 0.42, off-topic ones 0.46 and up.
+    sop_refuse_distance: float = 0.45
     openai_api_key: str = ""  # optional backup encoder (batch 4e)
 
 

@@ -28,10 +28,25 @@ export type ResyncJob = Omit<UploadJob, "result"> & {
   };
 };
 
+/** Requests to AI providers today (UTC): {"gemini": {"embed": 112, "generate": 14}}. */
+export type Usage = Record<string, Record<string, number>>;
+
+/** "312 of 1,000 texts embedded today": the free tier's daily limit counts texts. */
+export function usageLabel(usage: Usage | undefined): { embed: string; generate: string } {
+  const gemini = usage?.gemini ?? {};
+  const answers = gemini.generate ?? 0;
+  return {
+    embed: `${(gemini.embed ?? 0).toLocaleString("en-US")} of 1,000 texts embedded today`,
+    generate: `${answers.toLocaleString("en-US")} ${answers === 1 ? "answer" : "answers"} today`,
+  };
+}
+
 export type SopStatus = {
   encoder: string;
   active: SopIndex | null;
   latest?: ResyncJob | null; // Admins only
+  generator?: string; // Admins only: the Gemini model that writes answers
+  usage?: Usage; // Admins only: today's requests (UTC)
 };
 
 export type StartResyncResult = { ok: true; job: ResyncJob } | { ok: false; error: string };

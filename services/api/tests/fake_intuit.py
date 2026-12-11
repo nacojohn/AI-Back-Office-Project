@@ -42,6 +42,7 @@ SETTINGS = Settings(
     qbo_environment="sandbox",
     qbo_token_key=Fernet.generate_key().decode(),
     gemini_api_key="gemini-key",
+    gemini_model="gemini-3.5-flash",
     gemini_embed_model="gemini-embedding-001",
     sop_folder_id="folder-sops",
 )
