@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.config import Settings, get_settings
 from app.db.models import Job
 from app.db.session import get_db, get_sessions
+from app.detection.scan import KIND as SCAN
 from app.qbo import connection
 from app.qbo.client import get_http
 from app.qbo.sync import KIND as SYNC
@@ -42,8 +43,9 @@ def start_reset(
         raise HTTPException(
             status.HTTP_409_CONFLICT, detail="Connect QuickBooks on the Admin page first."
         )
-    # A sync running alongside would put back rows the reset just cleared.
-    busy = active_job(db, (*WRITE_KINDS, SYNC))
+    # A sync (or a scan, which syncs first) running alongside would put back rows
+    # the reset just cleared.
+    busy = active_job(db, (*WRITE_KINDS, SYNC, SCAN))
     if busy:
         raise HTTPException(status.HTTP_409_CONFLICT, detail=busy_message(busy))
     job = Job(

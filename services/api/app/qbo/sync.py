@@ -383,8 +383,9 @@ def new_job(db: Session, started_by: UUID | None, result: dict | None = None) ->
 
 
 def blocking_job(db: Session) -> Job | None:
-    """A sync or reset still running: either would make a second sync wrong."""
-    return active_job(db, (KIND, "reset"))
+    """A sync, scan (which syncs first) or reset still running: any of them would make
+    a second sync wrong."""
+    return active_job(db, (KIND, "scan", "reset"))
 
 
 def run_sync(

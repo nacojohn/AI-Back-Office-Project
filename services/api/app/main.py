@@ -6,6 +6,7 @@ from app.routers import (
     labels,
     qbo,
     reset,
+    scan,
     sop,
     sync,
     transactions,
@@ -24,5 +25,6 @@ app.include_router(labels.router)
 app.include_router(reset.router)
 app.include_router(sync.router)
 app.include_router(transactions.router)
+app.include_router(scan.router)
 app.include_router(sop.router)
 app.include_router(assistant.router)

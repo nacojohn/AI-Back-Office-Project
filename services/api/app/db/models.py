@@ -85,8 +85,13 @@ class AuthAttempt(Base):
 
 
 class Flag(Base):
+    """One finding of one check (docs/detection.md). A scan never adds a second flag
+    for the same check and transaction, whatever the first one's status."""
+
     __tablename__ = "flags"
-    __table_args__ = (UniqueConstraint("rule_id", "qbo_txn_id", name="uq_flags_rule_txn"),)
+    __table_args__ = (
+        UniqueConstraint("rule_id", "qbo_txn_type", "qbo_txn_id", name="uq_flags_rule_txn"),
+    )
 
     id: Mapped[UUID] = mapped_column(
         primary_key=True, default=uuid4, server_default=text("gen_random_uuid()")
@@ -95,10 +100,12 @@ class Flag(Base):
     qbo_txn_id: Mapped[str] = mapped_column(String(64), index=True)
     qbo_txn_type: Mapped[str] = mapped_column(String(32))
     severity: Mapped[str] = mapped_column(String(16))  # low | medium | high
-    status: Mapped[str] = mapped_column(String(16), default="open")  # open | confirmed | dismissed
+    # open | confirmed | dismissed
+    status: Mapped[str] = mapped_column(String(16), default="open", index=True)
     trigger: Mapped[str] = mapped_column(String(16))  # full_scan | event
+    # title, reason, txn_id, date, party, amount, and the check's own numbers
     details: Mapped[dict] = mapped_column(JSON, default=dict)
-    related_txn_ids: Mapped[list] = mapped_column(JSON, default=list)
+    related_txn_ids: Mapped[list] = mapped_column(JSON, default=list)  # [{"type", "id", "txn_id"}]
     explanation: Mapped[str | None] = mapped_column(Text)
     sop_citation: Mapped[str | None] = mapped_column(String(255))
     dismiss_reason: Mapped[str | None] = mapped_column(Text)

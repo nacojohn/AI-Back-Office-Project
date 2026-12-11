@@ -42,12 +42,14 @@ STOPPED = {
     "reset": "The reset stopped unexpectedly. Run it again: it deletes what is left.",
     "sync": "The sync stopped unexpectedly. Sync again.",
     "resync": "The SOP resync stopped unexpectedly. Resync again: the old index is still in use.",
+    "scan": "The scan stopped unexpectedly. Run it again: flags already saved are kept.",
 }
 BUSY = {
     "upload": "An upload is still running. Wait for it to finish.",
     "reset": "A reset is running. Wait for it to finish.",
     "sync": "A sync is already running. Wait for it to finish.",
     "resync": "An SOP resync is already running. Wait for it to finish.",
+    "scan": "A scan is already running. Wait for it to finish.",
 }
 
 
