@@ -66,13 +66,16 @@ def chosen(db: Session) -> str:
     return name if name in NAMES else GEMINI
 
 
-def choose(db: Session, name: str) -> None:
+def choose(db: Session, name: str, commit: bool = True) -> None:
+    """`commit=False` leaves it in the caller's transaction, so the choice and the
+    resync it starts are saved together or not at all."""
     row = db.get(AppSetting, SETTING)
     if row is None:
         db.add(AppSetting(key=SETTING, value={"name": name}))
     else:
         row.value = {"name": name}
-    db.commit()
+    if commit:
+        db.commit()
 
 
 def model_of(name: str, settings: Settings) -> str:

@@ -209,3 +209,17 @@ def test_the_encoder_is_admin_only_and_one_resync_at_a_time(admin, sessions):
     assert resp.status_code == 409 and "already running" in resp.json()["detail"]
     with sessions() as db:
         assert encoders.chosen(db) == "gemini"
+
+
+def test_the_choice_is_not_saved_when_its_resync_cant_be_started(admin, sessions, monkeypatch):
+    from app.routers import sop
+
+    def broken(db, caller, full):
+        db.flush()  # what the choice has written so far goes to the database
+        raise RuntimeError("the job row was refused")
+
+    monkeypatch.setattr(sop, "queue_resync", broken)
+    with pytest.raises(RuntimeError):
+        admin.put("/sop/encoder", headers=headers(), json={"name": "openai"})
+    with sessions() as db:
+        assert encoders.chosen(db) == "gemini"

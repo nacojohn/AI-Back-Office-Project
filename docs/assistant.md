@@ -99,24 +99,47 @@ The SOPs were checked against the test data's rules (docs/generator.md) before t
 - **A switch rebuilds the index.** Vectors from two encoders can't be mixed, so there is no automatic fallback between them. When the active index was built with another encoder, the endpoint starts a resync, which reads every file again ("the encoder changed to …"), and returns that job; the "SOP source" panel follows it. Choosing the encoder already in use starts nothing. The choice is refused while a resync runs, since that one was started with the old encoder.
 - **Questions follow the active index**, never the setting, so the assistant keeps answering with the old index during a switch, and after a failed one. The panel then says "The assistant searches with … until a resync with … completes."
 - **OpenAI:** `POST /v1/embeddings` with `dimensions: 768` (the same column as Gemini's) and up to 256 texts a request, through the shared HTTP client and its retries. No pacer: it is paid per token, under $0.01 for a full build. Its texts are counted in `ai_usage` under `openai`, and the panel shows today's count under each encoder. Set a monthly spend limit on the OpenAI account.
-- **Each encoder has its own refusal threshold.** OpenAI's distances run higher: on dev (2026-12-11), "Who needs to approve a $3,200 payment?" was 0.32 from FIN-01 §2 with OpenAI and 0.23 with Gemini; the dress code 0.60 and 0.40; a poem about cats 0.87 and 0.46. `OPENAI_REFUSE_DISTANCE` is 0.75 for now; scoring (4f) should check it on the whole test set.
+- **Each encoder has its own refusal threshold.** OpenAI's distances run higher: on dev (2026-12-11), "Who needs to approve a $3,200 payment?" was 0.32 from FIN-01 §2 with OpenAI and 0.23 with Gemini; the dress code 0.60 and 0.40; a poem about cats 0.87 and 0.46. `OPENAI_REFUSE_DISTANCE` is 0.75, checked on the whole test set in 4f: answerable 0.28 to 0.51, unanswerable 0.56 to 0.67.
+- **The choice is saved with its resync**, in one transaction: if the job can't be created, the setting is unchanged (found in 4f, when a job naming a user who doesn't exist was refused after the choice had been saved).
 - **First switch on dev (2026-12-11):** to OpenAI, 19 files and 112 sections in one request, 26 seconds; back to Gemini, 2 requests, 76 seconds (the pacer). The three on-topic probe questions found the same top section with both.
 - **Code:** `app/llm/encoders.py` (options, choice, threshold, factory), `app/llm/openai_api.py`, `PUT /sop/encoder` in `app/routers/sop.py`; tests in `tests/test_encoder.py`, with OpenAI in `tests/fake_google.py`. Web: `components/encoder-choice.tsx`, `setEncoder` in `lib/sop.ts`.
 
 ## Scoring (4f)
 
-`tools/eval` exports the test set from the sheet as CSV through the service account, asks every question against the live index and Gemini, and writes a report to `tools/eval/reports/` (git-ignored) with the copy of the test set it used.
+`tools/eval` (its own uv project, package `sopeval`) exports the test set from the sheet as CSV through the service account and asks every question of the running API, as a signed-in Admin, against the live index and the Admin's chosen answer model. It writes a report to `tools/eval/reports/` (git-ignored): Markdown for people, JSON for comparing runs, and the copy of the test set it used.
 
-| Measure | How | Gemini requests | Target |
-| --- | --- | --- | --- |
-| Right section found | "Source (SOP, section)" against the 6 sections found | None | 90% or more |
-| Right section cited | "Source" against the answer's checked citations | None | 85% or more |
-| Refusals | "Answerable from SOPs" against whether the assistant refused | None | 8 of the 9 unanswerable refused; 2 or fewer answerable wrongly refused |
-| Correct answers | Gemini, as judge, compares each answer with "Expected answer": correct, partly correct or wrong | 31 | 85% correct |
+- **Run:** start the API, then in `tools/eval`: `uv run python -m sopeval [--api-url http://localhost:8080] [--judge gemini|claude] [--only Q01,Q05]`. Keys and ids come from `services/api/.env` (`--env` for another file).
+- **Per question:** `POST /assistant/search` (Admin only, added for scoring) gives the 6 sections found with their distances and whether the question is past the encoder's refusal threshold; `POST /assistant/ask` gives the answer, its checked citations, whether it refused and the model that wrote it. The ask stream alone isn't enough: a question refused for distance sends no sections.
+- **The judge** sees the question, the expected answer and the answer, and returns `correct`, `partly` or `wrong` with a reason (structured output). Gemini by default, Claude with `--judge claude`; the other judges when the first fails. A refused answerable question is wrong without a judge; unanswerable questions aren't judged.
+- **One question failing** (a timeout, a dropped connection) is recorded as an error in the report and the run goes on.
 
-A run is about 110 Gemini requests (40 embeddings, up to 40 answers, 31 judgments), inside the free tier. Every miss is listed in the report with the question, the sections found and the answer.
+| Measure | How | Target |
+| --- | --- | --- |
+| Right section found | Any section of "Source (SOP, section)" among the 6 found (the JSON also has whether all were) | 90% or more |
+| Right section cited | Any section of "Source" among the answer's checked citations | 85% or more |
+| Refusals | "Answerable from SOPs" against whether the assistant refused | 8 of the 9 unanswerable refused; 2 or fewer answerable wrongly refused |
+| Correct answers | The judge compares each answer with "Expected answer" | 85% correct |
 
-**Done when** the scores meet the targets above.
+The report also gives the distance from each question to its closest section, answerable against not, with the threshold, and lists every miss with the question, the sections found, the citations, the verdict and the answer.
+
+**First runs (dev, 2026-12-11, Claude Haiku answering, Claude Haiku judging):**
+
+| Measure | Gemini index | OpenAI index |
+| --- | --- | --- |
+| Right section found | 31 of 31 | 30 of 31 |
+| Right section cited | 31 of 31 | 30 of 31 |
+| Unanswerable refused | 9 of 9 | 9 of 9 |
+| Answerable wrongly refused | 0 | 1 (Q08: ONB-02 §5 not found) |
+| Correct answers | 28 of 31 (90%) | 25 of 31 (81%) |
+| Closest section, answerable / not | 0.20 to 0.30 / 0.36 to 0.42 | 0.28 to 0.51 / 0.56 to 0.67 |
+
+- **Gemini meets every target** and stays the default encoder. OpenAI meets all but correct answers: it is a working backup, not an equal.
+- **Misses on the Gemini index:** Q23 opens "the Controller can approve it" before naming the CEO; Q30 and Q31 leave out a second fact the question didn't ask for directly (who may dismiss a High flag, the PTO carry-over), judged partly correct.
+- **Refusals** all begin "The SOPs don't cover this." and name someone to ask. Three name a different person from the test set (Q32 and Q37 Grace Kim, not the Controller; Q40 the CEO, not the Controller); this isn't a measure.
+- **The judge:** Gemini was planned, but on 2026-12-11 it took about 5 minutes for some judgments (free-tier 429 waits), so a full run would have taken hours; Claude judged both runs in about 2 minutes each. Claude Haiku also wrote the answers, so it graded its own model's work against the expected answers; a Gemini-judged run on a quieter day is the cross-check.
+- **Not measured yet:** Gemini Flash as the answer model, and `minimal` thinking (4c). Choose Gemini on the Admin page, set `GEMINI_THINKING`, restart the API and run again.
+
+**Done:** the scores on the Gemini index meet the targets above.
 
 ## Tests
 
@@ -133,7 +156,7 @@ Each batch is tested against a fake Gemini and a fake Drive, as upload is tested
 | `GEMINI_EMBED_MODEL` | `gemini-embedding-001` |
 | `GOOGLE_SERVICE_ACCOUNT_FILE` | Path to the service account's JSON key |
 | `SOP_FOLDER_ID` | The SOPs folder |
-| `SOP_TEST_SET_ID` | The test-set sheet (scoring only) |
+| `SOP_TEST_SET_ID` | The test-set sheet (scoring only; the service account needs read access to it) |
 | `OPENAI_API_KEY` | Optional: the backup encoder |
 | `OPENAI_REFUSE_DISTANCE` | The refusal threshold for an index built with OpenAI (0.75) |
 | `ANTHROPIC_API_KEY` | Optional: Claude as the other answer model |

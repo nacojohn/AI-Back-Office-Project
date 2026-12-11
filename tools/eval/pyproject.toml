@@ -1,0 +1,26 @@
+[project]
+name = "back-office-eval"
+version = "0.1.0"
+description = "Scores the SOP assistant against the test set (docs/assistant.md, Scoring (4f))"
+requires-python = ">=3.12"
+dependencies = [
+    "httpx>=0.28",
+    "google-auth[requests]>=2.36",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "ruff>=0.8",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

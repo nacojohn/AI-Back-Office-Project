@@ -101,11 +101,12 @@ def set_encoder(
         )
     # Refused while a resync runs: it was started with the old encoder.
     refuse_if_busy(db)
-    encoders.choose(db, body.name)
+    encoders.choose(db, body.name, commit=False)
     index = active_index(db)
     if index is not None and index.encoder == option.model:
+        db.commit()
         return {"chosen": body.name, "job": None}
-    job = queue_resync(db, caller, False)
+    job = queue_resync(db, caller, False)  # commits the choice and the job together
     background.add_task(run_resync, job.id, sessions, settings, http, token, False)
     return {"chosen": body.name, "job": job_view(job)}
 

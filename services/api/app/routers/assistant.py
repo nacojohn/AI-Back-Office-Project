@@ -86,6 +86,31 @@ def ask(
     )
 
 
+class Query(BaseModel):
+    question: str = Field(min_length=1, max_length=1000)
+
+
+@router.post("/search")
+def search_sections(
+    body: Query,
+    _: Caller = Depends(require_admin),
+    db: Session = Depends(get_db),
+    sessions: sessionmaker = Depends(get_sessions),
+    settings: Settings = Depends(get_settings),
+    http: httpx.Client = Depends(get_google_http),
+) -> dict:
+    """The sections a question finds, with their distances, and whether it would be
+    refused without asking a model: for scoring (tools/eval) and tuning the threshold."""
+    index, hits = find(db, settings, http, sessions, body.question.strip())
+    threshold = encoders.refuse_distance(index.encoder, settings)
+    return {
+        "encoder": index.encoder,
+        "refuse_distance": threshold,
+        "far": not hits or hits[0].distance > threshold,
+        "hits": [{**h.view(), "distance": round(h.distance, 4)} for h in hits],
+    }
+
+
 class Choice(BaseModel):
     name: Literal["gemini", "claude"]
 

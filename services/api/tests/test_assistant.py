@@ -240,3 +240,30 @@ def test_the_admin_status_shows_todays_usage(indexed):
     assert admin["answer_models"]["chosen"] == "gemini"
     assert [o["name"] for o in admin["answer_models"]["options"]] == ["gemini", "claude"]
     assert "usage" not in indexed.get("/sop/status", headers=headers("staff")).json()
+
+
+def test_search_shows_the_sections_found_and_their_distances(indexed, google, sessions):
+    resp = indexed.post("/assistant/search", headers=headers(), json={"question": SEPARATION})
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["encoder"] == "gemini-embedding-001" and body["refuse_distance"] == 2.0
+    assert body["far"] is False and len(body["hits"]) == 6
+    first = body["hits"][0]
+    assert first["tag"] == "FIN-01 §4" and first["distance"] < 1e-3
+    distances = [h["distance"] for h in body["hits"]]
+    assert distances == sorted(distances)
+    assert google.calls("generate") == []  # searching asks no model
+    use(FAR)
+    assert indexed.post("/assistant/search", headers=headers(), json={"question": "x"}).json()[
+        "far"
+    ]
+
+
+def test_search_is_admin_only(indexed, api):
+    assert (
+        api.post("/assistant/search", headers=headers("staff"), json={"question": "x"}).status_code
+        == 403
+    )
+    assert (
+        api.post("/assistant/search", headers=headers(), json={"question": ""}).status_code == 422
+    )
