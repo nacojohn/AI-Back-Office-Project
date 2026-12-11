@@ -12,12 +12,22 @@ from uuid import uuid4
 import httpx
 import pytest
 from cryptography.fernet import Fernet
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.config import Settings
-from app.db.models import AnomalyLabel, Flag, Job, QboConnection, QboTransaction
+from app.db.models import (
+    AiUsage,
+    AnomalyLabel,
+    AppSetting,
+    Flag,
+    Job,
+    QboConnection,
+    QboTransaction,
+    SopChunk,
+    SopIndex,
+)
 from app.qbo import connection
 from app.qbo.client import Pacer, QboClient
 from app.qbo.oauth import Tokens
@@ -31,6 +41,9 @@ SETTINGS = Settings(
     qbo_redirect_uri="http://localhost:3000/api/qbo/callback",
     qbo_environment="sandbox",
     qbo_token_key=Fernet.generate_key().decode(),
+    gemini_api_key="gemini-key",
+    gemini_embed_model="gemini-embedding-001",
+    sop_folder_id="folder-sops",
 )
 
 
@@ -320,6 +333,12 @@ def sessions():
     engine = create_engine(
         "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
     )
+
+    @event.listens_for(engine, "connect")
+    def postgres_functions(dbapi_connection, _):
+        # Server defaults written for Postgres, used when rows are copied in SQL.
+        dbapi_connection.create_function("gen_random_uuid", 0, lambda: uuid4().hex)
+
     with engine.begin() as conn:
         conn.execute(text("CREATE TABLE users (id CHAR(32) PRIMARY KEY, full_name TEXT)"))
     QboConnection.__table__.create(engine)
@@ -327,6 +346,8 @@ def sessions():
     AnomalyLabel.__table__.create(engine)
     Flag.__table__.create(engine)
     QboTransaction.__table__.create(engine)
+    for model in (SopIndex, SopChunk, AppSetting, AiUsage):
+        model.__table__.create(engine)
     return sessionmaker(bind=engine)
 
 

@@ -1,0 +1,202 @@
+"""A fake Google (Drive v3 and Gemini embeddings) behind httpx.MockTransport. Nothing
+here reaches Google. Fixtures are registered in conftest.py."""
+
+import hashlib
+import io
+import json
+import re
+from urllib.parse import parse_qs, urlparse
+
+import httpx
+import pytest
+
+from app.rag.drive import GOOGLE_DOC
+
+FOLDER = "folder-sops"
+LINK = "https://docs.google.com/document/d/{}/edit"
+
+
+def fake_vector(text: str, dims: int = 768) -> list[float]:
+    """Deterministic and not unit length, so normalising is tested."""
+    digest = hashlib.sha256(text.encode()).digest()
+    return [((digest[i % 32] + i) % 17 - 8) * 0.5 for i in range(dims)]
+
+
+class FakeGoogle:
+    def __init__(self):
+        self.requests: list[httpx.Request] = []
+        self.files: dict[str, dict] = {}  # Drive id -> file metadata
+        self.content: dict[str, bytes] = {}
+        self.page_size = 100
+        self.queue: list[httpx.Response] = []  # canned answers served first
+        self.embed_queue: list[httpx.Response] = []  # canned answers to Gemini only
+        self.seq = 0
+
+    # Arranging Drive
+
+    def put(
+        self,
+        name: str,
+        content: str | bytes,
+        mime: str = GOOGLE_DOC,
+        file_id: str | None = None,
+        folder: str = FOLDER,
+    ) -> str:
+        """Adds or edits a file; an edit gets a new modified time (and checksum)."""
+        self.seq += 1
+        file_id = file_id or f"file-{self.seq}"
+        data = content.encode() if isinstance(content, str) else content
+        meta = {
+            "id": file_id,
+            "name": name,
+            "mimeType": mime,
+            "modifiedTime": f"2026-12-10T10:00:{self.seq:02d}.000Z",
+            "webViewLink": LINK.format(file_id),
+            "parents": [folder],
+        }
+        if mime != GOOGLE_DOC:
+            meta["md5Checksum"] = hashlib.md5(data).hexdigest()
+        self.files[file_id] = meta
+        self.content[file_id] = data
+        return file_id
+
+    def remove(self, file_id: str) -> None:
+        del self.files[file_id]
+
+    # Reading what was asked
+
+    def calls(self, kind: str) -> list[httpx.Request]:
+        """kind: list | export | media | embed"""
+        return [r for r in self.requests if self.kind(r) == kind]
+
+    def embedded_texts(self) -> list[str]:
+        return [
+            item["content"]["parts"][0]["text"]
+            for r in self.calls("embed")
+            for item in json.loads(r.content)["requests"]
+        ]
+
+    @staticmethod
+    def kind(request: httpx.Request) -> str:
+        path = request.url.path
+        if path.endswith(":batchEmbedContents"):
+            return "embed"
+        if path.endswith("/export"):
+            return "export"
+        if path == "/drive/v3/files":
+            return "list"
+        return "media"
+
+    # The transport
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        if self.queue:
+            return self.queue.pop(0)
+        kind = self.kind(request)
+        if kind == "embed" and self.embed_queue:
+            return self.embed_queue.pop(0)
+        if kind == "embed":
+            return self.embed(request)
+        if request.headers.get("authorization") != "Bearer test-token":
+            return httpx.Response(401, json={"error": {"message": "Invalid Credentials"}})
+        params = {k: v[0] for k, v in parse_qs(urlparse(str(request.url)).query).items()}
+        if kind == "list":
+            return self.list(params)
+        file_id = request.url.path.split("/")[4]
+        if file_id not in self.files:
+            return httpx.Response(404, json={"error": {"message": f"File not found: {file_id}"}})
+        if kind == "export":
+            assert params["mimeType"] == "text/markdown"
+        else:
+            assert params["alt"] == "media"
+        return httpx.Response(200, content=self.content[file_id])
+
+    def list(self, params: dict) -> httpx.Response:
+        folder = re.match(r"'([^']+)' in parents and trashed = false", params["q"]).group(1)
+        rows = sorted(
+            (f for f in self.files.values() if folder in f["parents"]), key=lambda f: f["name"]
+        )
+        start = int(params.get("pageToken", 0))
+        page = rows[start : start + self.page_size]
+        body = {"files": [{k: v for k, v in f.items() if k != "parents"} for f in page]}
+        if start + self.page_size < len(rows):
+            body["nextPageToken"] = str(start + self.page_size)
+        return httpx.Response(200, json=body)
+
+    def embed(self, request: httpx.Request) -> httpx.Response:
+        if request.headers.get("x-goog-api-key") != "gemini-key":
+            return httpx.Response(400, json={"error": {"message": "API key not valid."}})
+        body = json.loads(request.content)
+        assert len(body["requests"]) <= 100
+        out = []
+        for item in body["requests"]:
+            assert item["outputDimensionality"] == 768
+            assert item["taskType"] in ("RETRIEVAL_DOCUMENT", "RETRIEVAL_QUERY")
+            out.append({"values": fake_vector(item["content"]["parts"][0]["text"])})
+        return httpx.Response(200, json={"embeddings": out})
+
+
+def too_many(retry_delay: str | None = None) -> httpx.Response:
+    """Gemini's free-tier answer; it may say how long to wait, as RetryInfo."""
+    error = {"code": 429, "message": "Resource exhausted", "status": "RESOURCE_EXHAUSTED"}
+    if retry_delay:
+        error["details"] = [
+            {"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": retry_delay}
+        ]
+    return httpx.Response(429, json={"error": error})
+
+
+def docx_bytes(
+    title: str, sections: list[tuple[str, str]], table: list[list[str]] | None = None
+) -> bytes:
+    from docx import Document
+
+    doc = Document()
+    doc.add_heading(title, level=1)
+    doc.add_paragraph("Document owner: Grace Kim")
+    for heading, text in sections:
+        doc.add_heading(heading, level=2)
+        doc.add_paragraph(text)
+        if table and heading == sections[0][0]:
+            t = doc.add_table(rows=len(table), cols=len(table[0]))
+            for r, row in enumerate(table):
+                for c, value in enumerate(row):
+                    t.cell(r, c).text = value
+    out = io.BytesIO()
+    doc.save(out)
+    return out.getvalue()
+
+
+def pdf_bytes(lines: list[str]) -> bytes:
+    """A one-page PDF with these lines of text, built by hand."""
+    escaped = [line.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)") for line in lines]
+    stream = "BT /F1 11 Tf 50 750 Td 14 TL " + " ".join(f"({t}) Tj T*" for t in escaped) + " ET"
+    objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R "
+        "/Resources << /Font << /F1 5 0 R >> >> >>",
+        f"<< /Length {len(stream)} >>\nstream\n{stream}\nendstream",
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    out = b"%PDF-1.4\n"
+    offsets = []
+    for n, obj in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += f"{n} 0 obj\n{obj}\nendobj\n".encode()
+    xref = len(out)
+    out += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode()
+    out += b"".join(f"{o:010d} 00000 n \n".encode() for o in offsets)
+    out += f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF".encode()
+    return out
+
+
+@pytest.fixture
+def google() -> FakeGoogle:
+    return FakeGoogle()
+
+
+@pytest.fixture
+def ghttp(google) -> httpx.Client:
+    return httpx.Client(transport=httpx.MockTransport(google))

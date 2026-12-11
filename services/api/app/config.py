@@ -17,6 +17,15 @@ class Settings(BaseSettings):
     qbo_environment: str = "sandbox"  # sandbox | production
     qbo_token_key: str = ""  # Fernet key that encrypts the stored tokens
 
+    # SOP and onboarding assistant (docs/assistant.md, Phase 4).
+    gemini_api_key: str = ""
+    gemini_model: str = ""
+    gemini_embed_model: str = "gemini-embedding-001"
+    google_service_account_file: str = ""  # JSON key of the read-only Drive account
+    sop_folder_id: str = ""
+    sop_test_set_id: str = ""  # scoring only (tools/eval)
+    openai_api_key: str = ""  # optional backup encoder (batch 4e)
+
 
 @lru_cache
 def get_settings() -> Settings:

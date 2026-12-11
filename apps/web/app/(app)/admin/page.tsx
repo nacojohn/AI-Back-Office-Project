@@ -1,12 +1,12 @@
-import { StatusPill } from "@/components/badges";
 import { UsersPanel } from "@/components/admin-users";
 import { QboPanel } from "@/components/qbo-panel";
 import { ResetForm } from "@/components/reset-form";
+import { SopPanel } from "@/components/sop-panel";
 import { listOpenInvites, listUsers, type User } from "@/lib/auth/core";
 import { requireAdmin } from "@/lib/auth/session";
 import { callBackend } from "@/lib/backend";
-import { onboarding } from "@/lib/mock-data";
 import { isConnectResult, type QboStatus } from "@/lib/qbo";
+import type { SopStatus } from "@/lib/sop";
 
 function Panel({ title, badge, action, children }: {
   title: string;
@@ -31,6 +31,16 @@ const encoders = [
   { name: "OpenAI text-embedding-3-small", detail: "Backup · paid per token · spend limit $5 a month", selected: false },
 ];
 
+/** The SOP index and the latest resync, or null when the backend can't be reached. */
+async function sopStatus(admin: User): Promise<SopStatus | null> {
+  try {
+    const res = await callBackend(admin, "sop/status");
+    return res.ok ? ((await res.json()) as SopStatus) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The QuickBooks connection, or null when the backend can't be reached. */
 async function qboStatus(admin: User): Promise<QboStatus | null> {
   try {
@@ -45,7 +55,12 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
   const admin = await requireAdmin();
   const { qbo: param } = await searchParams;
   const result = typeof param === "string" ? param : undefined;
-  const [users, invites, qbo] = await Promise.all([listUsers(), listOpenInvites(), qboStatus(admin)]);
+  const [users, invites, qbo, sop] = await Promise.all([
+    listUsers(),
+    listOpenInvites(),
+    qboStatus(admin),
+    sopStatus(admin),
+  ]);
   return (
     <main className="flex min-w-0 max-w-[1180px] flex-1 flex-col gap-5 px-10 py-8">
       <h1 className="font-display text-[30px] font-semibold leading-[38px]">Admin settings</h1>
@@ -53,18 +68,7 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <QboPanel status={qbo} result={isConnectResult(result) ? result : undefined} />
 
-        <Panel title="SOP source" badge={<StatusPill>{onboarding.documentCount} documents</StatusPill>}>
-          <div className="flex flex-col gap-1.5 text-sm leading-[21px] text-body">
-            <span>Google Drive: AI Project Demo Docs / SOPs</span>
-            <span>Last resync Dec 9, 4:10 PM · 236 sections indexed</span>
-            <span className="text-muted">
-              Resync builds a new index from every file, then swaps it in. The assistant keeps answering meanwhile.
-            </span>
-          </div>
-          <div>
-            <button type="button" className="btn-primary">Resync SOPs</button>
-          </div>
-        </Panel>
+        <SopPanel status={sop} />
 
         <Panel title="Models">
           <fieldset className="flex flex-col gap-2">

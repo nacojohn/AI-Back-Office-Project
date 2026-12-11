@@ -14,6 +14,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Identity,
+    Index,
     Integer,
     Numeric,
     SmallInteger,
@@ -127,20 +128,38 @@ class AnomalyLabel(Base):
 
 
 class SopIndex(Base):
-    """One full build of the SOP index. Only one row is active; resync builds a new
-    one and swaps it in when complete."""
+    """One build of the SOP index (docs/assistant.md, "Index"). Only one row is active;
+    a resync builds a new one and swaps it in when complete."""
 
     __tablename__ = "sop_indexes"
+    __table_args__ = (
+        Index(
+            "uq_sop_indexes_one_active",
+            "status",
+            unique=True,
+            postgresql_where=text("status = 'active'"),
+            sqlite_where=text("status = 'active'"),
+        ),
+    )
 
     id: Mapped[UUID] = mapped_column(
         primary_key=True, default=uuid4, server_default=text("gen_random_uuid()")
     )
     encoder: Mapped[str] = mapped_column(String(64))  # e.g. gemini-embedding-001
-    status: Mapped[str] = mapped_column(String(16), default="building")  # building|active|retired
+    # building | active | retired | failed
+    status: Mapped[str] = mapped_column(String(16), default="building")
+    # Every file read: [{"id", "title", "code", "mime_type", "modified_time",
+    # "checksum", "link", "chunks"}], so the next resync can tell what changed.
+    documents: Mapped[list] = mapped_column(JSON, default=list)
+    chunk_count: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class SopChunk(Base):
+    """One section of an SOP (or part of a long one) with its vector."""
+
     __tablename__ = "sop_chunks"
 
     id: Mapped[UUID] = mapped_column(
@@ -151,9 +170,34 @@ class SopChunk(Base):
     )
     doc_id: Mapped[str] = mapped_column(String(128))  # Drive file id
     doc_title: Mapped[str] = mapped_column(String(255))
-    section: Mapped[str | None] = mapped_column(String(255))
+    sop_code: Mapped[str | None] = mapped_column(String(16))  # FIN-01, from the title
+    doc_link: Mapped[str | None] = mapped_column(String(512))  # Drive link
+    section: Mapped[str | None] = mapped_column(String(255))  # "Section 3: No splitting"
     content: Mapped[str] = mapped_column(Text)
     embedding: Mapped[list[float]] = mapped_column(Vector(EMBEDDING_DIM))
+
+
+class AppSetting(Base):
+    """Settings the Admin changes in the app, such as the SOP encoder (batch 4e)."""
+
+    __tablename__ = "app_settings"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[dict] = mapped_column(JSON, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class AiUsage(Base):
+    """Requests to AI providers per day, to watch the free tier's daily limits."""
+
+    __tablename__ = "ai_usage"
+
+    day: Mapped[date] = mapped_column(Date, primary_key=True)  # UTC
+    provider: Mapped[str] = mapped_column(String(16), primary_key=True)  # gemini | openai
+    kind: Mapped[str] = mapped_column(String(16), primary_key=True)  # embed | generate
+    requests: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class QboConnection(Base):
