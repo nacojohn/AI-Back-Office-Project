@@ -14,8 +14,9 @@ from app.db.models import Job
 from app.db.session import get_db, get_sessions
 from app.qbo import connection
 from app.qbo.client import get_http
+from app.qbo.sync import KIND as SYNC
 from app.security import Caller, require_admin, require_internal_secret
-from app.uploads.job import active_job, busy_message, job_view
+from app.uploads.job import WRITE_KINDS, active_job, busy_message, job_view
 from app.uploads.reset import KIND, run_reset
 
 router = APIRouter(prefix="/reset", tags=["reset"], dependencies=[Depends(require_internal_secret)])
@@ -41,7 +42,8 @@ def start_reset(
         raise HTTPException(
             status.HTTP_409_CONFLICT, detail="Connect QuickBooks on the Admin page first."
         )
-    busy = active_job(db)
+    # A sync running alongside would put back rows the reset just cleared.
+    busy = active_job(db, (*WRITE_KINDS, SYNC))
     if busy:
         raise HTTPException(status.HTTP_409_CONFLICT, detail=busy_message(busy))
     job = Job(

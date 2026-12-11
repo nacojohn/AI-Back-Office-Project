@@ -129,8 +129,8 @@ function ResetProgress({ job }: { job: ResetJob }) {
         <div role="status" className="flex flex-col gap-1.5 text-sm">
           <p>{job.message}</p>
           <p className="text-muted">
-            Also cleared in the app: {formatCount(r.flags_deleted ?? 0)} flags and {formatCount(r.labels_deleted ?? 0)}{" "}
-            answer-key labels.
+            Also cleared in the app: {formatCount(r.flags_deleted ?? 0)} flags, {formatCount(r.labels_deleted ?? 0)}{" "}
+            answer-key labels and {formatCount(r.cached_deleted ?? 0)} cached transactions.
           </p>
           {r.failures && r.failures.length > 0 && (
             <div className="card mt-1 overflow-x-auto">

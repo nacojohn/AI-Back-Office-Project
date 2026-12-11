@@ -17,7 +17,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.config import Settings
-from app.db.models import AnomalyLabel, Flag, Job, QboConnection
+from app.db.models import AnomalyLabel, Flag, Job, QboConnection, QboTransaction
 from app.qbo import connection
 from app.qbo.client import Pacer, QboClient
 from app.qbo.oauth import Tokens
@@ -54,6 +54,20 @@ TRANSACTIONS = (
 )
 
 
+# Reference fields and the list they point into; EntityRef and Entity carry a type.
+REF_LISTS = {
+    "VendorRef": "Vendor",
+    "CustomerRef": "Customer",
+    "AccountRef": "Account",
+    "DepositToAccountRef": "Account",
+    "BankAccountRef": "Account",
+    "CCAccountRef": "Account",
+    "PaymentMethodRef": "PaymentMethod",
+    "ItemRef": "Item",
+}
+PARTY_REFS = ("EntityRef", "Entity")
+
+
 class FakeIntuit:
     """Just enough of Intuit's OAuth and Accounting API for these tests."""
 
@@ -81,6 +95,61 @@ class FakeIntuit:
         self.refuse_once: set[str] = set()  # Ids refused on the first try only
         self.queue: list[httpx.Response] = []  # canned answers served first
         self.fail_batches = 0  # refuse this many batch requests outright
+        self.deleted: dict[str, list[dict]] = {e: [] for e in TRANSACTIONS}  # for CDC
+        self.cdc_limit = 1000  # records per entity in one CDC answer
+
+    @staticmethod
+    def stamp() -> str:
+        return datetime.now(UTC).isoformat()
+
+    def touch(self, entity: str, entity_id: str, **changes) -> dict:
+        """An edit made in QuickBooks: new SyncToken and LastUpdatedTime."""
+        row = next(r for r in self.store[entity] if r["Id"] == entity_id)
+        row.update(changes)
+        row["SyncToken"] = str(int(row.get("SyncToken", "0")) + 1)
+        row.setdefault("MetaData", {})["LastUpdatedTime"] = self.stamp()
+        return row
+
+    def name_of(self, kind: str | None, entity_id: str) -> str | None:
+        row = next((r for r in self.store.get(kind or "", []) if r["Id"] == entity_id), None)
+        return (row.get("DisplayName") or row.get("Name")) if row else None
+
+    def named(self, obj):
+        """A copy with `name` on every reference, as QuickBooks answers reads."""
+        if isinstance(obj, list):
+            return [self.named(x) for x in obj]
+        if not isinstance(obj, dict):
+            return obj
+        out = {}
+        for key, value in obj.items():
+            kind = REF_LISTS.get(key)
+            if isinstance(value, dict) and "value" in value and (kind or key in PARTY_REFS):
+                name = self.name_of(kind or value.get("type"), value["value"])
+                out[key] = {**value, "name": name} if name and "name" not in value else value
+            else:
+                out[key] = self.named(value)
+        return out
+
+    def cdc(self, params) -> httpx.Response:
+        since = datetime.fromisoformat(params["changedSince"])
+        if datetime.now(UTC) - since > timedelta(days=30):
+            fault = {"Error": [{"Message": "changedSince is more than 30 days ago"}]}
+            return httpx.Response(400, json={"Fault": fault})
+        pages = []
+        for entity in params["entities"].split(","):
+            rows = [
+                self.named(r)
+                for r in self.store[entity]
+                if datetime.fromisoformat(r["MetaData"]["LastUpdatedTime"]) >= since
+            ] + [
+                r
+                for r in self.deleted[entity]
+                if datetime.fromisoformat(r["MetaData"]["LastUpdatedTime"]) >= since
+            ]
+            pages.append({entity: rows[: self.cdc_limit]} if rows else {})
+        return httpx.Response(
+            200, json={"CDCResponse": [{"QueryResponse": pages}], "time": self.stamp()}
+        )
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
@@ -96,6 +165,8 @@ class FakeIntuit:
         resource = path.rsplit("/", 1)[1]
         if resource == "query":
             return self.query(request.url.params["query"])
+        if resource == "cdc":
+            return self.cdc(request.url.params)
         body = json.loads(request.content)
         if resource == "batch" and self.fail_batches:
             self.fail_batches -= 1
@@ -141,6 +212,8 @@ class FakeIntuit:
         if doc:
             rows = [r for r in rows if r.get("DocNumber") == doc.group(1)]
         rows = rows[start - 1 : start - 1 + size]
+        if entity in TRANSACTIONS:
+            rows = self.named(rows)
         return httpx.Response(200, json={"QueryResponse": {entity: rows} if rows else {}})
 
     def write(self, entity: str, body: dict) -> dict:
@@ -150,6 +223,9 @@ class FakeIntuit:
             return row
         self.next_id += 1
         row = {"Id": str(self.next_id), "SyncToken": "0", "Active": True, **body}
+        if entity in TRANSACTIONS:
+            now = self.stamp()
+            row["MetaData"] = {"CreateTime": now, "LastUpdatedTime": now}
         self.store[entity].append(row)
         return row
 
@@ -178,6 +254,9 @@ class FakeIntuit:
         if self.linked_to(entity, body["Id"]):
             return {"Error": [{"Message": "Transaction is linked", "code": "6000"}]}
         self.store[entity].remove(row)
+        self.deleted[entity].append(
+            {"Id": row["Id"], "status": "Deleted", "MetaData": {"LastUpdatedTime": self.stamp()}}
+        )
         return None
 
     def batch(self, body: dict) -> list[dict]:
@@ -247,6 +326,7 @@ def sessions():
     Job.__table__.create(engine)
     AnomalyLabel.__table__.create(engine)
     Flag.__table__.create(engine)
+    QboTransaction.__table__.create(engine)
     return sessionmaker(bind=engine)
 
 

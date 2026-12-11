@@ -203,11 +203,11 @@ Sources: [Cloud Run pricing](https://cloud.google.com/run/pricing), [Neon free p
 
 ## Open items
 
-The next decision is the transaction template; the rest can be settled while building.
+The rest can be settled while building.
 
-- [ ] Transaction template: columns, required fields and how each maps into QuickBooks (next up)
+- [x] Transaction template: columns, required fields and how each maps into QuickBooks (`templates/Transaction Upload Template.xlsx` and its Column Guide; mapping in docs/upload.md)
 - [ ] Keep transaction categorization and the monthly plain-English brief in Module 1, or leave them out of v1
 - [ ] Keep the 30/60/90-day cash-flow forecast in Module 1
 - [ ] Add a Pre-payment review button that checks only unpaid bills
-- [ ] Fictional company details: name, industry and size
+- [x] Fictional company details: name, industry and size (Kestrel Lane Supply Co., a janitorial and paper supply distributor in South Bend; docs/generator.md)
 - [ ] Confirm Cloud Run cold starts are acceptable for webhooks, or keep one instance warm

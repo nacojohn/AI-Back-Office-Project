@@ -3,7 +3,7 @@
 
 import sys
 
-JOB_KINDS = ("upload", "reset", "full_scan", "resync")
+JOB_KINDS = ("upload", "reset", "sync", "full_scan", "resync")
 
 
 def main(argv: list[str]) -> int:

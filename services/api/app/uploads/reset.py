@@ -1,5 +1,5 @@
 """The reset job (docs/upload.md, "Reset"): deletes every transaction in the connected
-QuickBooks company, and the app's flags and answer-key labels.
+QuickBooks company, and the app's flags, answer-key labels and cached copy.
 
 Vendors, customers, accounts, items and payment methods stay: QuickBooks can't delete
 them (only make them inactive), and the next upload reuses them. Like the upload, it
@@ -10,7 +10,6 @@ import logging
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from uuid import UUID
 
 import httpx
@@ -18,10 +17,11 @@ from sqlalchemy import delete
 from sqlalchemy.orm import sessionmaker
 
 from app.config import Settings
-from app.db.models import AnomalyLabel, Flag, Job
+from app.db.models import AnomalyLabel, Flag, QboTransaction
+from app.qbo import connection
 from app.qbo.client import BATCH_SIZE, QboClient, QboError, fault_message
 from app.qbo.connection import connected_client
-from app.uploads.job import EXPECTED, STOPPED
+from app.uploads.job import EXPECTED, STOPPED, job_updater
 
 log = logging.getLogger(__name__)
 
@@ -130,31 +130,31 @@ class Resetter:
 
 
 def run_reset(job_id: UUID, sessions: sessionmaker, settings: Settings, http: httpx.Client) -> None:
-    def update(result: dict | None = None, **fields) -> None:
-        with sessions() as db:
-            job = db.get(Job, job_id)
-            for name, value in fields.items():
-                setattr(job, name, value)
-            if result:
-                job.result = {**(job.result or {}), **result}
-            job.updated_at = datetime.now(UTC)
-            db.commit()
-
+    update = job_updater(sessions, job_id)
     try:
         update(status="running", message="Counting transactions in QuickBooks")
         resetter = Resetter(connected_client(sessions, settings, http))
         total = resetter.count()
 
-        # Flags and labels point at QuickBooks records about to go, so they go first.
-        # (Phase 3 adds the cached copy of QuickBooks here.)
+        # Flags, labels and the cached copy point at QuickBooks records about to go, so
+        # they go first. The next sync is then a full load.
         with sessions() as db:
             flags = db.execute(delete(Flag)).rowcount
             labels = db.execute(delete(AnomalyLabel)).rowcount
+            cached = db.execute(delete(QboTransaction)).rowcount
+            row = connection.load(db)
+            if row is not None:
+                row.synced_through = None
             db.commit()
         update(
             progress_total=total,
             message="Deleting transactions",
-            result={"flags_deleted": flags, "labels_deleted": labels, "found": total},
+            result={
+                "flags_deleted": flags,
+                "labels_deleted": labels,
+                "cached_deleted": cached,
+                "found": total,
+            },
         )
         resetter.progress = lambda done: update(progress_done=min(done, total))
         outcome = resetter.run()

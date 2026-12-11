@@ -4,6 +4,7 @@ The file is never stored, so the job runs in the FastAPI process that received i
 (a background task), not as a separate Cloud Run job."""
 
 import logging
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
@@ -39,10 +40,12 @@ WRITE_KINDS = ("upload", "reset")
 STOPPED = {
     "upload": f"The upload stopped unexpectedly. {AGAIN}",
     "reset": "The reset stopped unexpectedly. Run it again: it deletes what is left.",
+    "sync": "The sync stopped unexpectedly. Sync again.",
 }
 BUSY = {
     "upload": "An upload is still running. Wait for it to finish.",
     "reset": "A reset is running. Wait for it to finish.",
+    "sync": "A sync is already running. Wait for it to finish.",
 }
 
 
@@ -73,6 +76,23 @@ def busy_message(job: Job) -> str:
     return BUSY.get(job.kind, "Another job is still running. Wait for it to finish.")
 
 
+def job_updater(sessions: sessionmaker, job_id: UUID) -> Callable[..., None]:
+    """Saves a background job's fields, merging `result`, in a short transaction of its
+    own, so the page polling the job sees each step."""
+
+    def update(result: dict | None = None, **fields) -> None:
+        with sessions() as db:
+            job = db.get(Job, job_id)
+            for name, value in fields.items():
+                setattr(job, name, value)
+            if result:
+                job.result = {**(job.result or {}), **result}
+            job.updated_at = datetime.now(UTC)
+            db.commit()
+
+    return update
+
+
 def job_view(job: Job) -> dict:
     return {
         "id": str(job.id),
@@ -93,16 +113,7 @@ def run_upload(
     settings: Settings,
     http: httpx.Client,
 ) -> None:
-    def update(result: dict | None = None, **fields) -> None:
-        with sessions() as db:
-            job = db.get(Job, job_id)
-            for name, value in fields.items():
-                setattr(job, name, value)
-            if result:
-                job.result = {**(job.result or {}), **result}
-            job.updated_at = datetime.now(UTC)
-            db.commit()
-
+    update = job_updater(sessions, job_id)
     try:
         update(status="running", message="Setting up accounts, vendors and customers")
         client = connected_client(sessions, settings, http)

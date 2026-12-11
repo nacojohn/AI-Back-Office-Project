@@ -1,6 +1,6 @@
 from fastapi import FastAPI
 
-from app.routers import health, labels, qbo, reset, uploads
+from app.routers import health, labels, qbo, reset, sync, transactions, uploads
 
 app = FastAPI(title="AI Back Office API", version="0.1.0")
 
@@ -12,3 +12,5 @@ app.include_router(uploads.router)
 app.include_router(qbo.router)
 app.include_router(labels.router)
 app.include_router(reset.router)
+app.include_router(sync.router)
+app.include_router(transactions.router)

@@ -11,6 +11,7 @@ import random
 import threading
 import time
 from collections.abc import Callable, Iterable, Iterator
+from datetime import datetime
 from functools import lru_cache
 from typing import Any
 
@@ -23,6 +24,7 @@ BASE_URLS = {
 MINOR_VERSION = "75"
 BATCH_SIZE = 30
 PAGE_SIZE = 1000
+CDC_LIMIT = 1000  # records per entity in one change data capture answer
 MAX_ATTEMPTS = 6
 TIMEOUT = httpx.Timeout(60.0)
 BUSY = "QuickBooks is busy. Try again in a few minutes."
@@ -128,6 +130,27 @@ class QboClient:
             if len(rows) < PAGE_SIZE:
                 return
             start += PAGE_SIZE
+
+    def changes(self, entities: Iterable[str], since: datetime) -> dict[str, list[dict]]:
+        """Change data capture: every record of these entities created, changed or
+        deleted since `since` (at most 30 days back). A deleted record comes back as
+        its Id with "status": "Deleted". QuickBooks returns at most CDC_LIMIT records
+        per entity, with no paging."""
+        entities = list(entities)
+        body = self._send(
+            "GET",
+            "/cdc",
+            params={
+                "entities": ",".join(entities),
+                "changedSince": since.isoformat(timespec="seconds"),
+            },
+        )
+        out: dict[str, list[dict]] = {e: [] for e in entities}
+        for response in body.get("CDCResponse") or []:
+            for page in response.get("QueryResponse") or []:
+                for entity in entities:
+                    out[entity].extend(page.get(entity) or [])
+        return out
 
     def read(self, entity: str, entity_id: str) -> dict:
         body = self._send("GET", f"/{entity.lower()}/{entity_id}")

@@ -10,7 +10,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import Settings
-from app.db.models import QboConnection
+from app.db.models import QboConnection, QboTransaction
 from app.qbo import oauth
 from app.qbo.client import QboClient
 from app.qbo.oauth import NotConfigured, OAuthError, Tokens
@@ -66,8 +66,15 @@ def save(
     tokens: Tokens,
     connected_by: UUID | None,
 ) -> QboConnection:
-    """Replaces any earlier connection. The caller commits."""
-    row = db.get(QboConnection, 1, with_for_update=True) or QboConnection(id=1)
+    """Replaces any earlier connection. The caller commits. The cached copy of
+    QuickBooks is kept only when reconnecting to the same company without having
+    disconnected; otherwise it may belong to another company, so it is cleared and
+    the next sync is a full load."""
+    row = db.get(QboConnection, 1, with_for_update=True)
+    if row is None or row.realm_id != realm_id:
+        db.execute(delete(QboTransaction))
+        row = row or QboConnection(id=1)
+        row.synced_through = None
     row.realm_id = realm_id
     row.company_name = company_name
     row.environment = settings.qbo_environment

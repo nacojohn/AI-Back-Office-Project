@@ -18,6 +18,7 @@ export type ResetJob = {
     failures?: ResetFailure[];
     flags_deleted?: number;
     labels_deleted?: number;
+    cached_deleted?: number;
   };
   created_at: string;
   updated_at: string;

@@ -9,7 +9,6 @@ export const company = {
   name: "Kestrel Lane Supply Co.",
   controller: "Nnanna John",
   lastSync: "today 6:42 AM",
-  transactionCount: "4,012",
 };
 
 export const flagCounts = { open: 16, confirmed: 41, dismissed: 63 };
@@ -118,31 +117,6 @@ export const flagDetail = {
     ],
   },
 };
-
-export type Transaction = {
-  date: string;
-  type: string;
-  party: string;
-  category: string;
-  amount: string;
-  ref: string;
-  enteredBy: string;
-  approvedBy: string[];
-  flag?: { severity: Severity; label: string };
-};
-
-export const transactions: Transaction[] = [
-  { date: "2026-12-08", type: "Expense", party: "Tri-County Fleet Parts", category: "Vehicle Fuel and Maintenance", amount: "$4,880.00", ref: "TCF-4471", enteredBy: "Priya Raman", approvedBy: ["Adaeze Okafor"], flag: { severity: "high", label: "Split" } },
-  { date: "2026-12-08", type: "Expense", party: "Tri-County Fleet Parts", category: "Vehicle Fuel and Maintenance", amount: "$4,880.00", ref: "TCF-4472", enteredBy: "Priya Raman", approvedBy: ["Adaeze Okafor"], flag: { severity: "high", label: "Split" } },
-  { date: "2026-12-07", type: "Bill", party: "Midwest Paper Products", category: "Inventory Purchases", amount: "$4,250.00", ref: "MPP-88412-A", enteredBy: "Luis Ortega", approvedBy: [], flag: { severity: "high", label: "Duplicate" } },
-  { date: "2026-12-04", type: "Bill", party: "Brightline Janitorial Equipment", category: "Inventory Purchases", amount: "$2,980.00", ref: "BJE-1102", enteredBy: "Luis Ortega", approvedBy: ["Adaeze Okafor"], flag: { severity: "medium", label: "New vendor" } },
-  { date: "2026-12-03", type: "BillPayment", party: "Midwest Paper Products", category: "", amount: "$4,250.00", ref: "Pays MPP-88412", enteredBy: "Priya Raman", approvedBy: ["Adaeze Okafor"] },
-  { date: "2026-12-03", type: "Expense", party: "Riverbank Print and Signs", category: "Marketing", amount: "$1,140.00", ref: "RPS-0388", enteredBy: "Priya Raman", approvedBy: ["Adaeze Okafor"], flag: { severity: "medium", label: "Budget" } },
-  { date: "2026-12-02", type: "Bill", party: "Lakeshore Property Group", category: "Rent", amount: "$12,500.00", ref: "LPG-2026-12", enteredBy: "Luis Ortega", approvedBy: ["Adaeze Okafor", "Daniel Whitaker"] },
-  { date: "2026-12-01", type: "Payment", party: "Riverside Unified Schools", category: "", amount: "$6,840.00", ref: "Pays INV-10457", enteredBy: "Priya Raman", approvedBy: [] },
-  { date: "2026-11-30", type: "Bill", party: "Michiana Power and Gas", category: "Utilities", amount: "$2,615.40", ref: "MPG-55190", enteredBy: "Luis Ortega", approvedBy: ["Adaeze Okafor"] },
-  { date: "2026-11-30", type: "Invoice", party: "Northfield Dental Group", category: "", amount: "$1,284.75", ref: "INV-10502", enteredBy: "Priya Raman", approvedBy: [] },
-];
 
 export const onboarding = {
   roles: ["Bills and payments", "Managing a team", "Warehouse and delivery"],

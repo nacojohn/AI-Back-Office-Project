@@ -3,20 +3,58 @@ import Link from "next/link";
 import { AssistantPanel } from "@/components/assistant-panel";
 import { SeverityPill } from "@/components/badges";
 import { PageHeader } from "@/components/page-header";
+import { SyncButton } from "@/components/sync-button";
+import type { User } from "@/lib/auth/core";
 import { requireUser } from "@/lib/auth/session";
-import { company, transactions } from "@/lib/mock-data";
+import { callBackend } from "@/lib/backend";
+import {
+  RANGES,
+  TXN_TYPES,
+  backendPath,
+  isFiltered,
+  pageHref,
+  parseFilters,
+  ruleLabel,
+  syncedLabel,
+  type SyncStatus,
+  type TxnItem,
+  type TxnPage,
+} from "@/lib/transactions";
+import { formatCount, formatMoney } from "@/lib/upload";
 
-const types = ["All types", "Bill", "BillPayment", "Expense", "Invoice", "Payment", "Deposit"];
-const ranges = ["Last 30 days", "This month", "Last 12 months"];
+/** A FastAPI answer, or null when the backend can't be reached or refuses. */
+async function fetchJson<T>(user: User, path: string): Promise<T | null> {
+  try {
+    const res = await callBackend(user, path);
+    return res.ok ? ((await res.json()) as T) : null;
+  } catch {
+    return null;
+  }
+}
 
-export default async function TransactionsPage() {
+export default async function TransactionsPage({ searchParams }: PageProps<"/transactions">) {
   const user = await requireUser();
+  const filters = parseFilters(await searchParams);
+  const now = new Date();
+  const [list, status] = await Promise.all([
+    fetchJson<TxnPage>(user, backendPath(filters, now)),
+    fetchJson<SyncStatus>(user, "sync/status"),
+  ]);
+
+  const subtitle = !status
+    ? "Read from the QuickBooks sandbox"
+    : status.connected
+      ? `Read from ${status.company_name || "the QuickBooks sandbox"} · ${formatCount(status.cached)} transactions · ${syncedLabel(status.synced_through, now)}`
+      : "QuickBooks is not connected. An Admin connects it on the Admin page.";
+  const first = list && list.total > 0 ? (list.page - 1) * list.page_size + 1 : 0;
+  const last = list ? Math.min(list.total, list.page * list.page_size) : 0;
+
   return (
     <>
       <main className="flex min-w-0 flex-1 flex-col gap-6 px-10 py-8">
         <PageHeader
           title="Transactions"
-          subtitle={`Read from the QuickBooks sandbox · ${company.transactionCount} transactions · synced ${company.lastSync}`}
+          subtitle={subtitle}
           actions={
             <>
               {user.access === "admin" && (
@@ -24,6 +62,7 @@ export default async function TransactionsPage() {
                   Upload file
                 </Link>
               )}
+              <SyncButton latest={status?.latest ?? null} disabled={!status?.connected} />
               <button type="button" className="btn-primary">
                 Run full scan
               </button>
@@ -31,20 +70,30 @@ export default async function TransactionsPage() {
           }
         />
 
-        <form className="flex flex-wrap items-end gap-3">
+        <form method="get" action="/transactions" className="flex flex-wrap items-end gap-3">
           <div className="flex flex-[1_1_260px] flex-col gap-1.5">
             <label htmlFor="search" className="text-[13px] font-medium text-body">
               Search
             </label>
-            <input id="search" type="search" placeholder="Vendor, customer or reference" className="field text-sm" />
+            <input
+              id="search"
+              name="q"
+              type="search"
+              defaultValue={filters.q}
+              placeholder="Vendor, customer, reference or txn_id"
+              className="field text-sm"
+            />
           </div>
           <div className="flex flex-[0_1_180px] flex-col gap-1.5">
             <label htmlFor="type" className="text-[13px] font-medium text-body">
               Type
             </label>
-            <select id="type" className="field px-2.5 text-sm">
-              {types.map((t) => (
-                <option key={t}>{t}</option>
+            <select id="type" name="type" defaultValue={filters.type} className="field px-2.5 text-sm">
+              <option value="">All types</option>
+              {TXN_TYPES.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
               ))}
             </select>
           </div>
@@ -52,80 +101,131 @@ export default async function TransactionsPage() {
             <label htmlFor="range" className="text-[13px] font-medium text-body">
               Date range
             </label>
-            <select id="range" className="field px-2.5 text-sm">
-              {ranges.map((r) => (
-                <option key={r}>{r}</option>
+            <select id="range" name="range" defaultValue={filters.range} className="field px-2.5 text-sm">
+              {Object.entries(RANGES).map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
               ))}
             </select>
           </div>
           <label className="flex h-11 items-center gap-2 text-sm text-body">
-            <input type="checkbox" className="size-[18px] accent-brand" />
+            <input type="checkbox" name="flagged" value="1" defaultChecked={filters.flagged} className="size-[18px] accent-brand" />
             Flagged only
           </label>
+          <button type="submit" className="btn-secondary h-11">
+            Apply
+          </button>
+          {isFiltered(filters) && (
+            <Link href="/transactions" className="flex h-11 items-center text-sm">
+              Clear
+            </Link>
+          )}
         </form>
 
-        <div className="card overflow-x-auto">
-          <table className="data-table min-w-[1040px]">
-            <thead>
-              <tr>
-                <th scope="col">DATE</th>
-                <th scope="col">TYPE</th>
-                <th scope="col">VENDOR OR CUSTOMER</th>
-                <th scope="col">CATEGORY</th>
-                <th scope="col" className="!text-right">AMOUNT</th>
-                <th scope="col">REF NO.</th>
-                <th scope="col">ENTERED BY</th>
-                <th scope="col">APPROVED BY</th>
-                <th scope="col">FLAG</th>
-              </tr>
-            </thead>
-            <tbody>
-              {transactions.map((t) => (
-                <tr key={t.ref}>
-                  <td>{t.date}</td>
-                  <td>{t.type}</td>
-                  <th scope="row" className="font-medium">{t.party}</th>
-                  <td>{t.category}</td>
-                  <td className="!text-right">{t.amount}</td>
-                  <td>{t.ref}</td>
-                  <td>{t.enteredBy}</td>
-                  <td>
-                    {t.approvedBy.length > 0 ? (
-                      t.approvedBy.map((name) => <div key={name}>{name}</div>)
-                    ) : t.type === "Bill" ? (
-                      <span className="text-muted">Pending</span>
-                    ) : null}
-                  </td>
-                  <td>
-                    {t.flag ? (
-                      <Link href="/flags" className="no-underline">
-                        <SeverityPill severity={t.flag.severity} size="sm">
-                          {t.flag.severity === "high" ? "High" : "Medium"} · {t.flag.label}
-                        </SeverityPill>
-                      </Link>
-                    ) : (
-                      <span className="text-[13px] text-muted">None</span>
-                    )}
-                  </td>
+        {!list ? (
+          <p role="alert" className="rounded-xl border border-danger-border bg-danger-bg px-5 py-4 text-sm text-danger-dark">
+            Could not load transactions. The server may be starting up; reload the page in a moment.
+          </p>
+        ) : list.total === 0 ? (
+          <div className="card px-6 py-10 text-center text-sm text-body">
+            {isFiltered(filters)
+              ? "No transactions match these filters."
+              : status?.connected
+                ? "Nothing has been read from QuickBooks yet. Press Sync now to read its transactions."
+                : "No transactions yet. QuickBooks must be connected first."}
+          </div>
+        ) : (
+          <div className="card overflow-x-auto">
+            <table className="data-table min-w-[1040px]">
+              <thead>
+                <tr>
+                  <th scope="col">DATE</th>
+                  <th scope="col">TYPE</th>
+                  <th scope="col">VENDOR OR CUSTOMER</th>
+                  <th scope="col">CATEGORY</th>
+                  <th scope="col" className="!text-right">AMOUNT</th>
+                  <th scope="col">REF NO.</th>
+                  <th scope="col">ENTERED BY</th>
+                  <th scope="col">APPROVED BY</th>
+                  <th scope="col">FLAG</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {list.items.map((t) => (
+                  <Row key={`${t.qbo_type}-${t.qbo_id}`} t={t} />
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted">
-          <span>Showing 1 to 10 of {company.transactionCount} · Back Office never changes QuickBooks</span>
-          <div className="flex gap-2">
-            <button type="button" className="btn-secondary font-normal">
-              Previous
-            </button>
-            <button type="button" className="btn-secondary font-normal">
-              Next
-            </button>
-          </div>
+          <span>
+            {list && list.total > 0
+              ? `Showing ${formatCount(first)} to ${formatCount(last)} of ${formatCount(list.total)} · `
+              : ""}
+            Back Office never changes QuickBooks
+          </span>
+          {list && list.total > list.page_size && (
+            <nav aria-label="Pages" className="flex gap-2">
+              <PageLink href={pageHref(filters, list.page - 1)} enabled={list.page > 1}>
+                Previous
+              </PageLink>
+              <PageLink href={pageHref(filters, list.page + 1)} enabled={last < list.total}>
+                Next
+              </PageLink>
+            </nav>
+          )}
         </div>
       </main>
       <AssistantPanel />
     </>
+  );
+}
+
+function Row({ t }: { t: TxnItem }) {
+  const flag = t.flags[0];
+  const ref = t.ref_no ?? (t.linked_refs.length > 0 ? `Pays ${t.linked_refs.join(", ")}` : null);
+  return (
+    <tr>
+      <td>{t.date ?? "—"}</td>
+      <td>{t.type}</td>
+      <th scope="row" className="font-medium">
+        {t.party ?? "—"}
+      </th>
+      <td>{t.category}</td>
+      <td className="!text-right">{t.amount ? formatMoney(t.amount) : "—"}</td>
+      <td>{ref}</td>
+      <td>{t.entered_by}</td>
+      <td>
+        {t.approved_by.map((name) => (
+          <div key={name}>{name}</div>
+        ))}
+      </td>
+      <td>
+        {flag ? (
+          <Link href="/flags" className="no-underline">
+            <SeverityPill severity={flag.severity} size="sm">
+              {flag.severity.charAt(0).toUpperCase() + flag.severity.slice(1)} · {ruleLabel(flag.rule_id)}
+            </SeverityPill>
+          </Link>
+        ) : (
+          <span className="text-[13px] text-muted">None</span>
+        )}
+      </td>
+    </tr>
+  );
+}
+
+function PageLink({ href, enabled, children }: { href: string; enabled: boolean; children: React.ReactNode }) {
+  return enabled ? (
+    <Link href={href} className="btn-secondary font-normal">
+      {children}
+    </Link>
+  ) : (
+    <span aria-disabled="true" className="btn-secondary cursor-not-allowed font-normal opacity-50">
+      {children}
+    </span>
   );
 }

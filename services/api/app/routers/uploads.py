@@ -15,6 +15,7 @@ from app.db.models import Job
 from app.db.session import get_db, get_sessions
 from app.qbo import connection
 from app.qbo.client import get_http
+from app.qbo.sync import sync_after_upload
 from app.security import Caller, require_admin, require_internal_secret
 from app.uploads.checks import Report, check
 from app.uploads.job import KIND, active_job, active_upload, busy_message, job_view, run_upload
@@ -124,6 +125,8 @@ async def write_upload(
     db.add(job)
     db.commit()
     background.add_task(run_upload, job.id, txns, sessions, settings, http)
+    # Runs after the upload: brings the cached copy up to date for the scan.
+    background.add_task(sync_after_upload, job.id, sessions, settings, http)
     return job_view(job)
 
 

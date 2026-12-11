@@ -1,7 +1,8 @@
 """All database tables. Alembic in this service owns the schema; Next.js only
 reads and writes `users` and `sessions`."""
 
-from datetime import datetime
+from datetime import date, datetime
+from decimal import Decimal
 from uuid import UUID, uuid4
 
 from pgvector.sqlalchemy import Vector
@@ -9,10 +10,12 @@ from sqlalchemy import (
     JSON,
     BigInteger,
     Boolean,
+    Date,
     DateTime,
     ForeignKey,
     Identity,
     Integer,
+    Numeric,
     SmallInteger,
     String,
     Text,
@@ -173,6 +176,42 @@ class QboConnection(Base):
         DateTime(timezone=True), server_default=func.now()
     )
     updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+    # The cached copy (qbo_transactions) holds every change up to this time. Null
+    # means the next sync is a full load (docs/upload.md, batch 2f).
+    synced_through: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class QboTransaction(Base):
+    """The cached copy of one QuickBooks transaction (docs/upload.md, batch 2f), read
+    with change data capture. QuickBooks stays the source of truth: this is only
+    written by the sync, and a record deleted in QuickBooks is marked, not removed,
+    so a flag pointing at it can still say what it was."""
+
+    __tablename__ = "qbo_transactions"
+
+    qbo_type: Mapped[str] = mapped_column(String(32), primary_key=True)  # Bill, Purchase...
+    qbo_id: Mapped[str] = mapped_column(String(64), primary_key=True)  # unique per type only
+    txn_id: Mapped[str | None] = mapped_column(String(64), index=True)  # from the private note
+    txn_date: Mapped[date | None] = mapped_column(Date, index=True)
+    due_date: Mapped[date | None] = mapped_column(Date)
+    doc_number: Mapped[str | None] = mapped_column(String(64))
+    party_type: Mapped[str | None] = mapped_column(String(16))  # Vendor | Customer
+    party_id: Mapped[str | None] = mapped_column(String(64))
+    party_name: Mapped[str | None] = mapped_column(String(255))
+    category: Mapped[str | None] = mapped_column(String(255))  # expense account name
+    amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    payment_method: Mapped[str | None] = mapped_column(String(32))
+    entered_by: Mapped[str | None] = mapped_column(String(120))
+    approved_by: Mapped[list] = mapped_column(JSON, default=list)  # names, in order
+    linked: Mapped[list] = mapped_column(JSON, default=list)  # [{"type", "id"}]
+    sync_token: Mapped[str | None] = mapped_column(String(32))
+    qbo_created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    qbo_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    data: Mapped[dict] = mapped_column(JSON, default=dict)  # the whole QuickBooks object
+    cached_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
 

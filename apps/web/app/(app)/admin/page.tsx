@@ -99,7 +99,7 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
           <h2 className="text-[17px] font-semibold text-danger">Reset QuickBooks data</h2>
           <p className="text-sm leading-[21px] text-body">
             Deletes every transaction in the connected QuickBooks company, including the sample data it
-            came with, plus the app&apos;s flags and answer-key labels. Vendors, customers and accounts
+            came with, plus the app&apos;s flags, answer-key labels and cached copy. Vendors, customers and accounts
             stay. It takes several minutes and cannot be undone.
           </p>
         </div>
