@@ -138,6 +138,10 @@ class GeminiEncoder:
         return vectors
 
 
+# A reply that isn't streamed shows nothing until it is complete; under heavy load
+# Gemini has taken two minutes to start (docs/assistant.md, "Latency").
+JSON_TIMEOUT = httpx.Timeout(180.0, connect=10.0)
+
 BUSY = (
     "Gemini's free tier is busy or used up for now. Try again in a minute, or tomorrow "
     "if today's requests are used up."
@@ -165,16 +169,59 @@ class GeminiGenerator:
         self.thinking = thinking
         self.on_request = on_request
 
-    def stream(self, system: str, turns: list[dict]) -> Iterator[str]:
-        """Yields the answer's text in pieces. `turns`: {"role": "user" | "assistant",
-        "text": ...}, ending with the question."""
+    def _body(self, system: str, turns: list[dict], **config) -> dict:
         contents = [
             {"role": "user" if t["role"] == "user" else "model", "parts": [{"text": t["text"]}]}
             for t in turns
         ]
-        config: dict = {"temperature": 0.2}
+        config = {"temperature": 0.2, **config}
         if self.thinking:
             config["thinkingConfig"] = {"thinkingLevel": self.thinking}
+        return {
+            "systemInstruction": {"parts": [{"text": system}]},
+            "contents": contents,
+            "generationConfig": config,
+        }
+
+    @staticmethod
+    def _check(resp: httpx.Response) -> None:
+        if resp.status_code in (429, 503):
+            raise GeminiError(f"{BUSY} Gemini said: {error_detail(resp)}")
+        if resp.status_code >= 400:
+            raise GeminiError(
+                f"Gemini refused the request ({resp.status_code}): {error_detail(resp)}"
+            )
+
+    def structured(self, system: str, turns: list[dict], schema: dict) -> dict:
+        """One reply as JSON that follows `schema` (Gemini's structured output)."""
+        resp = send(
+            self.http,
+            "POST",
+            f"{API}/models/{self.name}:generateContent",
+            what="Gemini",
+            headers={"x-goog-api-key": self.api_key},
+            json=self._body(
+                system, turns, responseMimeType="application/json", responseJsonSchema=schema
+            ),
+            timeout=JSON_TIMEOUT,
+        )
+        self._check(resp)
+        self.on_request()
+        candidates = resp.json().get("candidates") or [{}]
+        parts = (candidates[0].get("content") or {}).get("parts", [])
+        text = "".join(p.get("text", "") for p in parts if not p.get("thought"))
+        try:
+            value = json.loads(text)
+        except ValueError as e:
+            reason = candidates[0].get("finishReason", "unknown")
+            raise GeminiError(f"Gemini's reply wasn't valid JSON (finish reason {reason}).") from e
+        if not isinstance(value, dict):
+            raise GeminiError("Gemini's reply wasn't a JSON object.")
+        return value
+
+    def stream(self, system: str, turns: list[dict]) -> Iterator[str]:
+        """Yields the answer's text in pieces. `turns`: {"role": "user" | "assistant",
+        "text": ...}, ending with the question."""
         resp = open_stream(
             self.http,
             "POST",
@@ -182,18 +229,9 @@ class GeminiGenerator:
             what="Gemini",
             params={"alt": "sse"},
             headers={"x-goog-api-key": self.api_key},
-            json={
-                "systemInstruction": {"parts": [{"text": system}]},
-                "contents": contents,
-                "generationConfig": config,
-            },
+            json=self._body(system, turns),
         )
-        if resp.status_code in (429, 503):
-            raise GeminiError(f"{BUSY} Gemini said: {error_detail(resp)}")
-        if resp.status_code >= 400:
-            raise GeminiError(
-                f"Gemini refused the request ({resp.status_code}): {error_detail(resp)}"
-            )
+        self._check(resp)
         self.on_request()
         try:
             for line in resp.iter_lines():

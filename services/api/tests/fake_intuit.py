@@ -23,6 +23,7 @@ from app.db.models import (
     AppSetting,
     Flag,
     Job,
+    Onboarding,
     QboConnection,
     QboTransaction,
     SopChunk,
@@ -348,7 +349,7 @@ def sessions():
     AnomalyLabel.__table__.create(engine)
     Flag.__table__.create(engine)
     QboTransaction.__table__.create(engine)
-    for model in (SopIndex, SopChunk, AppSetting, AiUsage):
+    for model in (SopIndex, SopChunk, AppSetting, AiUsage, Onboarding):
         model.__table__.create(engine)
     return sessionmaker(bind=engine)
 

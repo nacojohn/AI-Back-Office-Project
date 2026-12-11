@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { signOutAction } from "@/app/actions/auth";
 import { LogoIcon } from "@/components/icons";
 import { clearChat } from "@/lib/chat-store";
+import { clearOnboarding } from "@/lib/onboarding";
 import { flagCounts } from "@/lib/mock-data";
 
 const mainLinks = [
@@ -66,7 +67,13 @@ export function Sidebar({ user }: { user: { fullName: string; access: "admin" | 
       <div className="mt-auto flex flex-col gap-0.5 border-t border-line px-3 pt-4">
         <span className="text-sm font-semibold">{user.fullName}</span>
         <span className="text-[13px] text-muted">{isAdmin ? "Admin" : "Staff"}</span>
-        <form action={signOutAction} onSubmit={clearChat}>
+        <form
+          action={signOutAction}
+          onSubmit={() => {
+            clearChat();
+            clearOnboarding();
+          }}
+        >
           <button type="submit" className="flex h-8 cursor-pointer items-center text-[13px] text-muted hover:text-ink">
             Sign out
           </button>

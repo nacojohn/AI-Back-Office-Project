@@ -1,22 +1,26 @@
-"""The SOP assistant (docs/assistant.md, "Answers (4c)" and "Answer model"). Asking is
-open to any signed-in user; choosing the answer model is Admin only."""
+"""The SOP assistant (docs/assistant.md, "Answers (4c)", "Answer model" and
+"Onboarding (4d)"). Asking and onboarding are open to any signed-in user, each person
+seeing only their own checklist; choosing the answer model is Admin only."""
 
+from datetime import UTC, datetime
 from typing import Literal
 
 import anthropic
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import Settings, get_settings
+from app.db.models import Onboarding, SopIndex
 from app.db.session import get_db, get_sessions
 from app.google_api import GoogleApiError, get_google_http
 from app.llm import usage, writers
+from app.rag import onboarding
 from app.rag.answer import ROLES, Ask, Prepared, search_text, stream_answer
 from app.rag.index import ResyncError, active_index, make_encoder
-from app.rag.search import search, sections_of
+from app.rag.search import Hit, search, sections_of
 from app.security import Caller, get_caller, require_admin, require_internal_secret
 
 router = APIRouter(
@@ -32,6 +36,33 @@ def get_claude_client() -> anthropic.Anthropic | None:
     return None
 
 
+def find(
+    db: Session, settings: Settings, http: httpx.Client, sessions: sessionmaker, text: str
+) -> tuple[SopIndex, list[Hit]]:
+    """The active index and its sections closest to `text`. No index is a 409, a
+    failed embedding a 503."""
+    index = active_index(db)
+    if index is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail=NO_INDEX)
+    try:
+        # The encoder that built the index, never the setting: during an encoder switch
+        # the old index answers until the new one is active.
+        encoder = make_encoder(
+            index.encoder, settings, http, usage.recorder(sessions, "gemini", "embed")
+        )
+        vector = encoder.embed([text], "RETRIEVAL_QUERY", pace=False)[0]
+    except (GoogleApiError, ResyncError) as e:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(e)) from e
+    return index, search(db, index, vector)
+
+
+def with_sections(db: Session, index: SopIndex, hits: list[Hit], *wanted) -> list[Hit]:
+    """The hits, then each wanted (code, number) section that isn't among them."""
+    sent = {(h.tag, h.text) for h in hits}
+    extra = [h for code, number in wanted for h in sections_of(db, index, code, number)]
+    return [*hits, *[h for h in extra if (h.tag, h.text) not in sent]]
+
+
 @router.post("/ask")
 def ask(
     body: Ask,
@@ -44,25 +75,9 @@ def ask(
 ) -> StreamingResponse:
     """Searches before the answer starts, so a missing index or a failed search is an
     ordinary error; the answer itself streams as newline-delimited JSON."""
-    index = active_index(db)
-    if index is None:
-        raise HTTPException(status.HTTP_409_CONFLICT, detail=NO_INDEX)
-    try:
-        # The encoder that built the index, never the setting: during an encoder switch
-        # the old index answers until the new one is active.
-        encoder = make_encoder(
-            index.encoder, settings, http, usage.recorder(sessions, "gemini", "embed")
-        )
-        vector = encoder.embed([search_text(body)], "RETRIEVAL_QUERY", pace=False)[0]
-    except (GoogleApiError, ResyncError) as e:
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(e)) from e
-
-    hits = search(db, index, vector)
+    index, hits = find(db, settings, http, sessions, search_text(body))
     far = not hits or hits[0].distance > settings.sop_refuse_distance
-    sections = list(hits)
-    if not far:
-        sent = {(h.tag, h.text) for h in sections}
-        sections += [h for h in sections_of(db, index, *ROLES) if (h.tag, h.text) not in sent]
+    sections = hits if far else with_sections(db, index, hits, ROLES)
     order = writers.factories(writers.order(db, settings), settings, http, sessions, claude)
 
     return StreamingResponse(
@@ -92,3 +107,99 @@ def set_answer_model(
         )
     writers.choose(db, body.name)
     return {"chosen": body.name}
+
+
+# Onboarding (docs/assistant.md, "Onboarding (4d)"): each person's own checklist.
+
+
+def onboarding_view(row: Onboarding | None) -> dict:
+    view = None
+    if row is not None:
+        view = {
+            "answer": row.answer,
+            "intro": row.intro,
+            "items": row.items,
+            "sources": row.sources,
+            "checked": row.checked,
+            "model": row.model,
+            "created_at": row.created_at.isoformat() if row.created_at else None,
+        }
+    return {"question": onboarding.QUESTION, "onboarding": view}
+
+
+@router.get("/onboarding")
+def get_onboarding(caller: Caller = Depends(get_caller), db: Session = Depends(get_db)) -> dict:
+    """The caller's checklist, or null before they have answered the question."""
+    return onboarding_view(db.get(Onboarding, caller.user_id))
+
+
+class Answer(BaseModel):
+    answer: str = Field(min_length=1, max_length=300)
+
+
+@router.post("/onboarding")
+def build_onboarding(
+    body: Answer,
+    caller: Caller = Depends(get_caller),
+    db: Session = Depends(get_db),
+    sessions: sessionmaker = Depends(get_sessions),
+    settings: Settings = Depends(get_settings),
+    http: httpx.Client = Depends(get_google_http),
+    claude: anthropic.Anthropic | None = Depends(get_claude_client),
+) -> dict:
+    """Builds a checklist from the caller's answer and saves it in place of any
+    earlier one; ticks start again."""
+    answer = " ".join(body.answer.split())
+    if not answer:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Say what you'll work on."
+        )
+    index, hits = find(db, settings, http, sessions, onboarding.search_text(answer))
+    sections = with_sections(db, index, hits, *onboarding.ALWAYS)
+    order = writers.factories(writers.order(db, settings), settings, http, sessions, claude)
+    db.rollback()  # no transaction held open while the model writes
+    try:
+        checklist = onboarding.build(answer, sections, order)
+    except onboarding.OnboardingError as e:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(e)) from e
+
+    row = db.get(Onboarding, caller.user_id)
+    if row is None:
+        row = Onboarding(user_id=caller.user_id)
+        db.add(row)
+    row.answer = answer
+    row.intro = checklist.intro
+    row.items = checklist.items
+    row.sources = checklist.sources
+    row.checked = []
+    row.model = checklist.model
+    row.created_at = datetime.now(UTC)
+    db.commit()
+    db.refresh(row)
+    return onboarding_view(row)
+
+
+class Tick(BaseModel):
+    done: bool
+
+
+@router.put("/onboarding/items/{item_id}")
+def tick_onboarding_item(
+    item_id: str,
+    body: Tick,
+    caller: Caller = Depends(get_caller),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Ticks or unticks one item of the caller's own checklist."""
+    row = db.get(Onboarding, caller.user_id, with_for_update=True)
+    if row is None or all(item["id"] != item_id for item in row.items):
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND, detail="That checklist item no longer exists."
+        )
+    checked = [i for i in row.checked if i != item_id]
+    if body.done:
+        checked.append(item_id)
+    row.checked = [item["id"] for item in row.items if item["id"] in checked]  # list order
+    db.commit()
+    db.refresh(row)
+    return onboarding_view(row)

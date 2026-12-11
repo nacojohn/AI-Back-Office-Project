@@ -33,6 +33,9 @@ class FakeGoogle:
         # What Gemini writes next, in pieces, or a canned answer; else it cites the
         # first section it was sent.
         self.generate_queue: list[list[str] | httpx.Response] = []
+        # Gemini's next structured (JSON) reply, or a canned answer; else a checklist
+        # with one day-1 item per section sent and one week-1 item.
+        self.structured_queue: list[dict | str | httpx.Response] = []
         self.seq = 0
 
     # Arranging Drive
@@ -69,7 +72,7 @@ class FakeGoogle:
     # Reading what was asked
 
     def calls(self, kind: str) -> list[httpx.Request]:
-        """kind: list | export | media | embed | generate"""
+        """kind: list | export | media | embed | generate | structured"""
         return [r for r in self.requests if self.kind(r) == kind]
 
     def embedded_texts(self) -> list[str]:
@@ -86,6 +89,8 @@ class FakeGoogle:
             return "embed"
         if path.endswith(":streamGenerateContent"):
             return "generate"
+        if path.endswith(":generateContent"):
+            return "structured"
         if path.endswith("/export"):
             return "export"
         if path == "/drive/v3/files":
@@ -105,6 +110,8 @@ class FakeGoogle:
             return self.embed(request)
         if kind == "generate":
             return self.generate(request)
+        if kind == "structured":
+            return self.structured(request)
         if request.headers.get("authorization") != "Bearer test-token":
             return httpx.Response(401, json={"error": {"message": "Invalid Credentials"}})
         params = {k: v[0] for k, v in parse_qs(urlparse(str(request.url)).query).items()}
@@ -155,6 +162,31 @@ class FakeGoogle:
             first = re.search(r'cite="([^"]+)"', prompt).group(1)
             answer = ["The answer ", f"is here [{first}]."]
         return httpx.Response(200, content=sse(answer))
+
+    def structured(self, request: httpx.Request) -> httpx.Response:
+        if request.headers.get("x-goog-api-key") != "gemini-key":
+            return httpx.Response(400, json={"error": {"message": "API key not valid."}})
+        body = json.loads(request.content)
+        config = body["generationConfig"]
+        assert config["responseMimeType"] == "application/json"
+        assert config["responseJsonSchema"]["required"]
+        reply = self.structured_queue.pop(0) if self.structured_queue else None
+        if isinstance(reply, httpx.Response):
+            return reply
+        if reply is None:
+            prompt = body["contents"][-1]["parts"][0]["text"]
+            cites = re.findall(r'cite="([^"]+)"', prompt)
+            reply = {
+                "intro": "Here is your first week.",
+                "day1": [{"text": f"Do what {c} says.", "cite": c} for c in cites],
+                "week1": [{"text": "Shadow a colleague.", "cite": cites[0]}],
+            }
+        text = reply if isinstance(reply, str) else json.dumps(reply)
+        parts = [{"text": "thinking", "thought": True}, {"text": text}]
+        return httpx.Response(
+            200,
+            json={"candidates": [{"content": {"parts": parts}, "finishReason": "STOP"}]},
+        )
 
 
 def sse(pieces: list[str]) -> bytes:

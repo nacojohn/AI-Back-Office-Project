@@ -189,6 +189,28 @@ class AppSetting(Base):
     )
 
 
+class Onboarding(Base):
+    """One person's onboarding checklist (docs/assistant.md, "Onboarding (4d)"): their
+    answer to "What will you be working on?", the day-1 and week-1 items built from
+    the SOPs, and which items they have ticked. A new answer replaces the row."""
+
+    __tablename__ = "onboarding"
+
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    answer: Mapped[str] = mapped_column(Text)
+    intro: Mapped[str] = mapped_column(Text, server_default="")
+    items: Mapped[list] = mapped_column(JSON, default=list)  # [{"id", "when", "text", "cite"}]
+    sources: Mapped[list] = mapped_column(JSON, default=list)  # the cited sections, with links
+    checked: Mapped[list] = mapped_column(JSON, default=list)  # item ids
+    model: Mapped[str | None] = mapped_column(String(64))  # the model that wrote it
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
 class AiUsage(Base):
     """Requests to AI providers per day, to watch the free tier's daily limits."""
 

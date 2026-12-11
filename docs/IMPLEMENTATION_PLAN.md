@@ -4,7 +4,7 @@ How the product in [ROADMAP.md](ROADMAP.md) gets built: phase by phase, with the
 decisions behind the structure. ROADMAP.md says *what* the product is; this file
 says *in what order* it is built and *where things stand*.
 
-Last updated: Dec 10, 2026
+Last updated: Dec 11, 2026
 
 ## Status
 
@@ -15,7 +15,7 @@ Last updated: Dec 10, 2026
 | 1. Accounts | Done | `dev` · 81327bc |
 | 2. Data in | Done: generator, upload checks, QuickBooks connection, writing, labels upload, reset (not yet run on the sandbox) and reading back through change data capture ([upload.md](upload.md)) | `dev` |
 | 3. Module 1: detection | Not started (after Phase 4) | |
-| 4. Module 2: assistant | In progress: planned ([assistant.md](assistant.md)); 4a test set, 4b index (19 SOPs, 112 sections on dev) and 4c answers done; 4d onboarding next | |
+| 4. Module 2: assistant | In progress: planned ([assistant.md](assistant.md)); 4a test set, 4b index (19 SOPs, 112 sections on dev), 4c answers and 4d onboarding done; 4e encoder setting next | |
 | 5. SOPs linked to flags | Not started | |
 | 6. Event checks and deploy | Not started | |
 
@@ -52,6 +52,7 @@ Each finished phase or batch has automated tests for its "done when" condition.
 | 2d. Labels upload | `services/api/tests/test_labels.py` (fake Intuit, SQLite): every key rule, the generator's key passes, rows found by private note and saved with QuickBooks type and Id, related rows, rows not found listed, a new key replaces the old, a key with errors saves nothing, file problems, no connection or a running upload, Admin only, QuickBooks only read; `apps/web/tests/labels.test.ts`: precheck, request, refusal list, messages, summary |
 | 2e. Reset | `services/api/tests/test_reset.py` (fake Intuit, SQLite): every transaction type deleted and lists kept, payments before what they pay, a refused delete retried in the next pass, what can't be deleted listed, a failed batch, flags and labels cleared, nothing cleared when not connected, CLEAR required, never alongside an upload, stale resets released, Admin only; `apps/web/tests/reset.test.ts`: confirmation word, request, refusal messages, progress |
 | 2f. Reading back | `services/api/tests/test_sync.py` (fake Intuit with change data capture, SQLite): private note fields, first sync is a full load of every type with names, links and amounts, second sync is changes only and changes nothing, records added, changed and deleted (marked, kept), over 29 days and 1,000 changes fall back to a full load, a full load marks what QuickBooks no longer has, only reads QuickBooks, reset and connecting another company clear the cache, job outcome and failure, Staff can sync, one sync at a time, never during a reset (and reset never during a sync), stale syncs released, an upload is followed by a sync; `test_transactions.py`: newest first without deleted rows, payments show what they pay, open flags, filters, pages, bad parameters; `apps/web/tests/transactions.test.ts`: filters from the URL, date ranges, backend request, page links, labels, sync request, refusal messages, progress |
+| 4d. Onboarding | `services/api/tests/test_onboarding.py` (fake Gemini and fake Anthropic client, SQLite): no checklist before the answer, the answer searched with ONB-03 §2 and ONB-02 §2 always sent, items and links saved and read back without another model call, each person sees and ticks only their own, ticks in list order and undone, a new answer replaces the checklist and its ticks, items citing sections not sent dropped, no day-1 item left saves nothing, a reply that isn't JSON, no index, empty answers, Claude writes it when Gemini is busy and Gemini when Claude declines, lists capped; `apps/web/tests/onboarding.test.ts`: backend calls and messages, tick order and count, loading once, one build at a time, a failed build shows the question again, a tick undone when saving fails, sign-out drops a checklist still being built |
 
 ### Needed before each phase
 

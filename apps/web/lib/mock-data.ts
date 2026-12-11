@@ -117,20 +117,3 @@ export const flagDetail = {
     ],
   },
 };
-
-export const onboarding = {
-  roles: ["Bills and payments", "Managing a team", "Warehouse and delivery"],
-  chosenRole: "Bills and payments",
-  intro: "Here is your first week as Accounts Payable Clerk.",
-  day1: [
-    "Read ONB-01 and ONB-02",
-    "Request QuickBooks and Back Office access from Adaeze Okafor",
-    "Read FIN-01 and FIN-02",
-  ],
-  week1: [
-    "Shadow Priya Raman through the Thursday payment run",
-    "Practice confirming and dismissing flags with a reason",
-  ],
-  source: "ONB-03, Section 3",
-  documentCount: 19,
-};

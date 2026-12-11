@@ -38,7 +38,7 @@ export function historyOf(messages: Message[]): Turn[] {
     .map((m) => ({ role: m.role, text: m.text }));
 }
 
-async function errorOf(res: Response): Promise<string> {
+export async function errorOf(res: Response): Promise<string> {
   let detail: unknown;
   try {
     detail = ((await res.json()) as { detail?: unknown }).detail;

@@ -108,6 +108,12 @@ def _normalise(part: str) -> str:
     return re.sub(r"§\s*(\d+)", r"§\1", part)
 
 
+def read_tag(raw: str) -> str:
+    """One citation as its cite label: "ONB-03, Section 3", "[ONB-03 § 3]" and
+    "ONB-03 §3" are all "ONB-03 §3"."""
+    return _normalise(SECTION_WORD.sub(r"\1 §\2", raw.strip().strip("[]")))
+
+
 class CitationFilter:
     """Fed the answer as it streams; returns the text that is safe to show. A citation
     that names a section that wasn't sent is removed; other brackets pass through."""
