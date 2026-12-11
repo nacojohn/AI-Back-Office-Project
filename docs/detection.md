@@ -95,3 +95,37 @@ The Flags page shows one status at a time (Open, Confirmed, Dismissed, with coun
 - `flags.dismiss_reason` became `review_note` (0009), since confirming takes a note too.
 
 **Status:** 3c is done. Against the dev database the API gives 115 open flags (51 High, 44 Medium, 20 Low) and 17 bills held; a separation-of-duties flag quotes FIN-01, Section 4 from the index. The pages build and the web tests pass; the inbox has not yet been clicked through in a browser.
+
+## Accuracy report (3d)
+
+`app/detection/accuracy.py`, `GET /accuracy` (Admin only, like the answer key). It reads only the app's database: the saved flags, the saved labels (2d) and the cache. The Upload page shows it under the answer key, months 13 to 18 first and months 1 to 12 a click away, with a Refresh button for after a scan or a new key.
+
+- **Windows.** Month 1 is the month of the cache's first transaction. Months 1 to 12 tuned the limits; months 13 on are the test. A label or flag belongs to the month of its own transaction's date. Rows deleted in QuickBooks are left out, and labels on them are counted as not scored.
+- **Recall** by type: anomalies of that type with a flag of the same type on the labelled row or on one of its related rows (generator.md: a flag on a related row counts as a catch), over the anomalies of that type.
+- **Precision** by type: flags of that type on a row of an anomaly of the same type, over all flags of that type. Wrong flags are split by where they landed: on an anomaly of another type, on a decoy, or on a normal row. The first kind counts against precision, though a reviewer would still want to see that row.
+- **Decoys left alone:** decoys with no flag of any type.
+- **Every flag counts**, whatever its review status: the report measures what the checks raised, not what reviewers decided.
+- Each check lists its missed anomalies and wrong flags by `txn_id` (up to 50), and the flagged decoys with their checks.
+
+**Results on the dev cache** (seed 42, the 115 flags from 3a and 3b, 150 labels):
+
+| Check | Planted (13 to 18) | Found | Recall | Flags | Precision | Other flags |
+| --- | --- | --- | --- | --- | --- | --- |
+| Duplicate payment | 4 | 4 | 100% | 4 | 100% | |
+| Split under limit | 4 | 4 | 100% | 4 | 100% | |
+| Missing approval | 4 | 4 | 100% | 4 | 100% | |
+| Same person | 4 | 4 | 100% | 4 | 100% | |
+| New vendor, large | 4 | 4 | 100% | 4 | 100% | |
+| Amount spike | 4 | 4 | 100% | 5 | 80% | 1 on a budget overrun (KL-003687) |
+| Unusual combination | 4 | 4 | 100% | 4 | 100% | |
+| Weekend payment | 4 | 4 | 100% | 4 | 100% | |
+| Round amount | 4 | 4 | 100% | 4 | 100% | |
+| Payment with no bill | 4 | 4 | 100% | 4 | 100% | |
+| Budget overrun | 4 | 4 | 100% | 4 | 100% | |
+| **All** | **44** | **44** | **100%** | **45** | **97.8%** | |
+
+13 of 13 decoys in months 13 to 18 were left alone. On months 1 to 12: 67 of 67 found, precision 95.7% (70 flags; 3 spikes on 2 split rows and an overrun row), 26 of 26 decoys left alone. No flag in either window is on a decoy or a normal row.
+
+These are high because the generator keeps normal rows clear of every rule (3a). They say the checks find what was planted without crying wolf on the decoys; they don't yet say how the checks behave on a real company's books.
+
+**Status:** 3d is done, and with it Phase 3. The numbers above come from the report run on the dev database; the panel builds and its tests pass, but has not yet been clicked through in a browser.

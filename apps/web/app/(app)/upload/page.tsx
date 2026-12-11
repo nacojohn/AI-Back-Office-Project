@@ -1,3 +1,4 @@
+import { AccuracyReport } from "@/components/accuracy-report";
 import { LabelsUpload } from "@/components/labels-upload";
 import { PageHeader } from "@/components/page-header";
 import { UploadFlow } from "@/components/upload-flow";
@@ -18,6 +19,7 @@ export default async function UploadPage() {
       />
       <UploadFlow />
       <LabelsUpload />
+      <AccuracyReport />
     </main>
   );
 }

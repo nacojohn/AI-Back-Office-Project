@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 
 from app.routers import (
+    accuracy,
     assistant,
     flags,
     health,
@@ -28,5 +29,6 @@ app.include_router(sync.router)
 app.include_router(transactions.router)
 app.include_router(scan.router)
 app.include_router(flags.router)
+app.include_router(accuracy.router)
 app.include_router(sop.router)
 app.include_router(assistant.router)
