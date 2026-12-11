@@ -147,6 +147,19 @@ class Limits:
     )
     # FIN-04, Section 3: over 125% goes to the CEO, so the flag is High.
     budget_high: Decimal = Decimal("1.25")
+    # Statistics (3b). A vendor's usual amount needs this many other charges.
+    stats_min_history: int = 6
+    # Amount spike: 3 to 6 times the usual amount (ROADMAP.md), and a robust z-score
+    # of 3 (tuned: planted spikes are 3.5 to 5.1 times and z 9 or more; the highest
+    # normal row 1.9 times, the highest decoy 2.4 times).
+    spike_ratio: float = 3.0
+    spike_z: float = 3.0
+    # Unusual combination: Isolation Forest scores run from about -0.4 (ordinary) to
+    # -0.8 (isolated). Tuned: planted rows -0.78 to -0.80, the next row -0.72.
+    forest_cutoff: float = -0.75
+    forest_trees: int = 200
+    forest_seed: int = 42
+    forest_min_rows: int = 50
 
 
 LIMITS = Limits()

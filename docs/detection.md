@@ -22,8 +22,8 @@ Each flag records the SOP section FIN-10, Section 3 names for it. The check name
 | `missing_approval` | A bill, bill payment or expense with no approver in its private note, or over $5,000 with fewer than two different approvers | High | FIN-01, Sections 2 and 5 |
 | `same_person` | The person in `ENTERED_BY` is also in `APPROVED_BY` | High | FIN-01, Section 4 |
 | `new_vendor_large` | A vendor's first bill or expense, when the vendor first appears 28 days or more after the cache's first transaction and the amount is in the top 5% of all bills and expenses. Rent and insurance contracts are left out (FIN-01, Section 7) | Medium | VEN-01, Section 4 |
-| `amount_spike` | 3b | Medium | FIN-10, Section 3 |
-| `unusual_combination` | 3b | Low | FIN-08, Section 3 |
+| `amount_spike` | A bill or expense at least 3 times the vendor's usual amount (the median of its other charges, at least 6) and with a robust z-score of 3 or more (spread from the median absolute deviation) | Medium | FIN-10, Section 3 |
+| `unusual_combination` | A bill or expense an Isolation Forest scores -0.75 or lower, on three features: the amount against the vendor's usual one (log ratio), how rare its type is for the vendor (a card expense from a vendor that sends bills), and how rare a weekend is for it | Low | FIN-08, Section 3 |
 | `weekend_payment` | A bill payment on a Saturday or Sunday; or an expense at a weekend from a vendor whose other charges (at least 4) are on weekdays, allowing 1 in 10 at weekends | Medium | FIN-02, Section 5 |
 | `round_amount` | A bill or expense of $1,000 or more in whole hundreds from a vendor whose other charges (at least 4) are not round, allowing 1 in 10 | Low | FIN-02, Section 3 |
 | `payment_no_bill` | A bill payment linked to no bill, or the expense the upload wrote for one ("Payment for &lt;ref&gt;", docs/upload.md 2c) | High | FIN-02, Section 4 |
@@ -50,3 +50,32 @@ Each flag records the SOP section FIN-10, Section 3 names for it. The check name
 - Flags are not closed when a later scan stops finding them; the reviewer confirms or dismisses them (3c). A reset deletes them all.
 
 **Status:** 3a is done. On the dev cache (4,719 transactions from seed 42), the first scan saved 91 flags in 5.4 seconds: 10 of each rule type and 11 split rows. Scored against the answer key, every one is on a planted anomaly of its own type, none is on a decoy or a normal row, and all 91 rule-type anomalies are found, 55 in months 1 to 12 and 36 in months 13 to 18. This is expected: the generator keeps normal rows clear of every rule (docs/generator.md, "Planted anomalies"), so the rules are not tested by noise until data from somewhere else is used. The statistics checks (3b) are where precision will be harder.
+
+## Statistics (3b)
+
+`app/detection/stats/checks.py`. Both work on bills and expenses whose vendor has at least 6 other charges in the cache, and run in the same scan as the rules.
+
+- **The vendor's usual amount** is the median of its other charges, and the spread is their median absolute deviation (times 1.4826, to stand in for a standard deviation). Unlike a mean and standard deviation, a spike, or a second spike for the same vendor, doesn't drag them up.
+- **Amount spike needs both** the ratio and the z-score. Payroll hardly varies, so the December payroll with the bonus has a z-score of 28 at only 1.4 times the usual run; the ratio leaves it alone. A subscription that never varies has no spread, so any rise has an infinite z-score; the ratio decides.
+- **Unusual combination** fits an Isolation Forest (200 trees, seed 42, so the same cache always gives the same flags) on every eligible charge and flags the most isolated. Its reason says which features stand out, for example "A card expense from Northern Tissue Mills, which otherwise sends bills (99% of its other 108 charges), at 2.3 times its usual $5,122.50." FIN-10 lists it as "card charge from a vendor that sends bills"; the forest also weighs amount and timing, so it can find mixes no rule names. Fewer than 50 eligible charges and it doesn't run.
+- scikit-learn (with numpy and scipy) is a new dependency of the API. It loads on this machine despite Smart App Control, and is imported only when a scan runs, so it doesn't slow the service's start.
+
+**Tuning (months 1 to 12 of seed 42).**
+
+| Limit | Planted rows | Nearest other rows |
+| --- | --- | --- |
+| Spike: 3 times the usual amount | Spikes 3.5 to 5.1 times | Normal at most 1.9 times; the December-order decoy 2.4 times; split and overrun rows up to 3.2 times (anomalies of other types) |
+| Spike: z-score 3 | Spikes 9.5 or more | Not needed to separate seed 42: it guards against vendors with wide ranges |
+| Forest: -0.75 | Combinations -0.775 to -0.796 | Next row -0.719 (a weekend anomaly) |
+
+**Checked on other seeds.** The generator plants spikes at 3 to 6 times the vendor's *mean*, and its December orders reach about 2.9 times, so near 3 the two overlap. The checks were run in memory on the generator's files for seeds 1 to 30 and 42 (not through QuickBooks): every other check found all its anomalies with no flag on a decoy or normal row. For the spike, over 310 planted spikes:
+
+| Spike ratio | Spikes missed | Decoys flagged | Normal rows flagged |
+| --- | --- | --- | --- |
+| 2.75 | 0 | 5 | 0 |
+| 2.9 | 1 | 1 | 0 |
+| 3.0 (chosen) | 6 | 0 | 0 |
+
+3.0 is ROADMAP.md's "3 to 6 times" and what months 1 to 12 support. The 6 misses are spikes at 2.8 to 2.98 times: vendors planted with several anomalies, whose median those raise (seed 5's Keystone Cleaning Tools has 3 spikes and 3 split rows).
+
+**Status:** 3b is done. On the dev cache the scan added 24 flags in 4.7 seconds beside the 91 from 3a: 14 spikes (the 10 planted, plus 3 split rows and 1 overrun row more than 3 times their vendor's usual amount) and 10 unusual combinations, all planted. Every anomaly of all 11 types is found in both windows, with no flag on a decoy or a normal row.

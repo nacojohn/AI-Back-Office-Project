@@ -13,7 +13,7 @@ from app.db.models import Flag, Job, QboTransaction
 from app.detection.catalog import CHECKS, LIMITS
 from app.detection.rows import Book, Row
 from app.detection.rules.checks import RULES
-from app.detection.scan import detect, scan
+from app.detection.scan import all_checks, detect, scan
 from tests.fake_intuit import headers, save, tokens
 from tests.test_sync import running
 from tests.test_upload_write import write
@@ -47,7 +47,7 @@ def d(month: int, day: int, year: int = 2026) -> date:
 
 
 def found(check: str, rows: list[Row]) -> list:
-    return list(RULES[check](Book(rows), LIMITS))
+    return list(all_checks()[check](Book(rows), LIMITS))
 
 
 def flagged(check: str, rows: list[Row]) -> list[str]:

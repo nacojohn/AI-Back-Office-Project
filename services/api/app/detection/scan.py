@@ -20,6 +20,7 @@ from app.db.models import Flag, Job, QboTransaction
 from app.detection.catalog import CHECKS, LIMITS, SEVERITY_ORDER, Limits
 from app.detection.rows import Book, Hit, Row, to_row
 from app.detection.rules.checks import RULES
+from app.detection.stats.checks import STATS
 from app.qbo.connection import connected_client
 from app.qbo.sync import Syncer
 from app.uploads.job import EXPECTED, STOPPED, job_updater
@@ -31,7 +32,7 @@ DetectFn = Callable[[Book, Limits], Iterable[Hit]]
 
 
 def all_checks() -> dict[str, DetectFn]:
-    return dict(RULES)
+    return {**RULES, **STATS}
 
 
 def load_book(db: Session) -> Book:
