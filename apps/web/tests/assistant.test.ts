@@ -12,7 +12,7 @@ import {
   type Message,
   type Source,
 } from "@/lib/assistant";
-import { usageLabel } from "@/lib/sop";
+import { answersLabel, embedLabel, setAnswerModel } from "@/lib/sop";
 
 const FIN_01: Source = {
   tag: "FIN-01 §2",
@@ -46,7 +46,7 @@ const ANSWER: AskEvent[] = [
   { type: "sources", sources: [FIN_01, ONB_02] },
   { type: "text", text: "The Controller [FIN-01 §2]. " },
   { type: "text", text: "Ünïcode ok." },
-  { type: "end", refused: false, cited: ["FIN-01 §2"], removed: 0, gemini: true },
+  { type: "end", refused: false, cited: ["FIN-01 §2"], removed: 0, model: "gemini-3.5-flash" },
 ];
 
 describe("ask", () => {
@@ -124,13 +124,30 @@ describe("what the panel shows", () => {
   });
 });
 
-describe("usageLabel", () => {
-  it("shows today's Gemini counts", () => {
-    expect(usageLabel({ gemini: { embed: 1112, generate: 1 } })).toEqual({
-      embed: "1,112 of 1,000 texts embedded today",
-      generate: "1 answer today",
-    });
-    expect(usageLabel(undefined).generate).toBe("0 answers today");
+describe("the Admin models panel", () => {
+  it("shows today's counts per model", () => {
+    const usage = { gemini: { embed: 1112, generate: 1 }, anthropic: { generate: 3 } };
+    expect(embedLabel(usage)).toBe("1,112 of 1,000 texts embedded today");
+    expect(answersLabel(usage, "gemini")).toBe("1 answer today");
+    expect(answersLabel(usage, "claude")).toBe("3 answers today");
+    expect(answersLabel(undefined, "claude")).toBe("0 answers today");
+  });
+
+  it("saves the answer model, or says why it can't", async () => {
+    const ok = vi.fn<typeof fetch>(async () => Response.json({ chosen: "claude" }));
+    expect(await setAnswerModel("claude", ok)).toEqual({ ok: true });
+    const [url, init] = ok.mock.calls[0];
+    expect([url, init?.method, init?.body]).toEqual([
+      "/api/backend/assistant/answer-model",
+      "PUT",
+      JSON.stringify({ name: "claude" }),
+    ]);
+    const noKey = vi.fn<typeof fetch>(async () =>
+      Response.json({ detail: "Claude Haiku can't be chosen: ANTHROPIC_API_KEY is not set on the server." }, { status: 409 }),
+    );
+    expect(await setAnswerModel("claude", noKey)).toMatchObject({ ok: false, error: expect.stringMatching(/ANTHROPIC_API_KEY/) });
+    const staff = vi.fn<typeof fetch>(async () => new Response("", { status: 403 }));
+    expect(await setAnswerModel("gemini", staff)).toEqual({ ok: false, error: "Only an Admin can change the answer model." });
   });
 });
 

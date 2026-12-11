@@ -2,7 +2,8 @@
 
 The question is embedded with the encoder that built the active index and the 6
 closest sections are found. If even the closest is too far away the answer is a
-refusal and Gemini is not called. Otherwise Gemini gets those sections, plus ONB-02's
+refusal and no model is called. Otherwise the answer writer the Admin chose (Gemini
+Flash or Claude Haiku, with the other as backup) gets those sections, plus ONB-02's
 key roles so it can say who to ask, and writes an answer that cites them. Citations
 are checked as the text streams: any that doesn't match a section that was sent is
 removed."""
@@ -10,14 +11,14 @@ removed."""
 import json
 import logging
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from app.google_api import GoogleApiError
-from app.llm.gemini import GeminiGenerator
+from app.llm.errors import GeneratorError
+from app.llm.writers import Factory
 from app.rag.search import Hit
 
 log = logging.getLogger(__name__)
@@ -88,13 +89,11 @@ def sections_block(sections: list[Hit]) -> str:
     )
 
 
-def gemini_contents(ask: Ask, sections: list[Hit]) -> list[dict]:
-    turns = [
-        {"role": "user" if t.role == "user" else "model", "parts": [{"text": t.text}]}
-        for t in recent(ask.history)
-    ]
+def turns_for(ask: Ask, sections: list[Hit]) -> list[dict]:
+    """The conversation for the answer writer, ending with the sections and question."""
+    turns = [{"role": t.role, "text": t.text} for t in recent(ask.history)]
     question = f"SOP sections:\n\n{sections_block(sections)}\n\nQuestion: {ask.question.strip()}"
-    return [*turns, {"role": "user", "parts": [{"text": question}]}]
+    return [*turns, {"role": "user", "text": question}]
 
 
 # Checked citations
@@ -171,45 +170,52 @@ def event(kind: str, **fields) -> bytes:
 
 @dataclass
 class Prepared:
-    sections: list[Hit]  # sent to Gemini, the closest first
-    far: bool  # even the closest section was too far: refuse without Gemini
+    sections: list[Hit]  # sent to the answer writer, the closest first
+    far: bool  # even the closest section was too far: refuse without a model
 
 
-def stream_answer(
-    ask: Ask, prepared: Prepared, generator: Callable[[], GeminiGenerator]
-) -> Iterator[bytes]:
+def stream_answer(ask: Ask, prepared: Prepared, writers: list[Factory]) -> Iterator[bytes]:
     """The answer as newline-delimited JSON events: "sources" (the sections sent), then
-    "text" pieces, then "end" (whether it refused and which sections it cited), or
-    "error" if Gemini failed."""
+    "text" pieces, then "end" (whether it refused, which sections it cited and which
+    model wrote it), or "error". `writers` are tried in order: the next one answers only
+    if the one before failed before showing any text."""
     if prepared.far:
         yield event("sources", sources=[])
         yield event("text", text=FAR_REFUSAL)
-        yield event("end", refused=True, cited=[], removed=0, gemini=False)
+        yield event("end", refused=True, cited=[], removed=0, model=None)
         return
     yield event("sources", sources=[h.view() for h in prepared.sections])
-    check = CitationFilter({h.tag for h in prepared.sections})
-    written: list[str] = []
-    try:
-        for piece in generator().stream(SYSTEM, gemini_contents(ask, prepared.sections)):
-            shown = check.feed(piece)
-            if shown:
-                written.append(shown)
-                yield event("text", text=shown)
-        rest = check.finish()
-        if rest:
-            written.append(rest)
-            yield event("text", text=rest)
-    except GoogleApiError as e:
-        yield event("error", message=str(e))
-        return
-    except Exception:
-        log.exception("answer failed")
-        yield event("error", message=ERROR_MESSAGE)
-        return
-    yield event(
-        "end",
-        refused=is_refusal("".join(written)),
-        cited=check.cited,
-        removed=check.removed,
-        gemini=True,
-    )
+    turns = turns_for(ask, prepared.sections)
+    failure = ERROR_MESSAGE
+    for n, writer in enumerate(writers):
+        check = CitationFilter({h.tag for h in prepared.sections})
+        written: list[str] = []
+        try:
+            generator = writer()
+            for piece in generator.stream(SYSTEM, turns):
+                shown = check.feed(piece)
+                if shown:
+                    written.append(shown)
+                    yield event("text", text=shown)
+            rest = check.finish()
+            if rest:
+                written.append(rest)
+                yield event("text", text=rest)
+        except GeneratorError as e:
+            failure = str(e)
+            log.warning("answer writer %d failed: %s", n, e)
+        except Exception:
+            failure = ERROR_MESSAGE
+            log.exception("answer writer %d failed", n)
+        else:
+            yield event(
+                "end",
+                refused=is_refusal("".join(written)),
+                cited=check.cited,
+                removed=check.removed,
+                model=generator.name,
+            )
+            return
+        if written:
+            break  # text already shown can't be taken back, so no backup
+    yield event("error", message=failure)

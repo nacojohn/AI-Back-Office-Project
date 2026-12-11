@@ -12,7 +12,7 @@ from app.config import Settings, get_settings
 from app.db.models import Job
 from app.db.session import get_db, get_sessions
 from app.google_api import get_google_http
-from app.llm import usage
+from app.llm import usage, writers
 from app.rag.drive import TokenSource, get_drive_token
 from app.rag.index import KIND, run_resync
 from app.rag.index import status as index_status
@@ -72,7 +72,10 @@ def sop_status(
     the latest resync, so a reopened page can pick up its progress."""
     out = index_status(db, settings)
     if caller.is_admin:
-        out["generator"] = settings.gemini_model
+        out["answer_models"] = {
+            "chosen": writers.chosen(db),
+            "options": [o.view() for o in writers.options(settings)],
+        }
         out["usage"] = usage.today(db)
         job = latest_resync(db)
         out["latest"] = job_view(job) if job else None

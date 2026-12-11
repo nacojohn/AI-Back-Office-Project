@@ -12,6 +12,7 @@ from typing import Literal
 import httpx
 
 from app.google_api import GoogleApiError, error_detail, open_stream, send
+from app.llm.errors import GeneratorError
 
 API = "https://generativelanguage.googleapis.com/v1beta"
 DIMENSIONS = 768
@@ -23,7 +24,7 @@ BATCH = TEXTS_PER_MINUTE
 Task = Literal["RETRIEVAL_DOCUMENT", "RETRIEVAL_QUERY"]
 
 
-class GeminiError(GoogleApiError):
+class GeminiError(GoogleApiError, GeneratorError):
     pass
 
 
@@ -164,9 +165,13 @@ class GeminiGenerator:
         self.thinking = thinking
         self.on_request = on_request
 
-    def stream(self, system: str, contents: list[dict]) -> Iterator[str]:
-        """Yields the answer's text in pieces. `contents` are Gemini turns:
-        {"role": "user" | "model", "parts": [{"text": ...}]}."""
+    def stream(self, system: str, turns: list[dict]) -> Iterator[str]:
+        """Yields the answer's text in pieces. `turns`: {"role": "user" | "assistant",
+        "text": ...}, ending with the question."""
+        contents = [
+            {"role": "user" if t["role"] == "user" else "model", "parts": [{"text": t["text"]}]}
+            for t in turns
+        ]
         config: dict = {"temperature": 0.2}
         if self.thinking:
             config["thinkingConfig"] = {"thinkingLevel": self.thinking}

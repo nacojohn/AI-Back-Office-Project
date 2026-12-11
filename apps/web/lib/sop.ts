@@ -32,22 +32,62 @@ export type ResyncJob = Omit<UploadJob, "result"> & {
 export type Usage = Record<string, Record<string, number>>;
 
 /** "312 of 1,000 texts embedded today": the free tier's daily limit counts texts. */
-export function usageLabel(usage: Usage | undefined): { embed: string; generate: string } {
-  const gemini = usage?.gemini ?? {};
-  const answers = gemini.generate ?? 0;
-  return {
-    embed: `${(gemini.embed ?? 0).toLocaleString("en-US")} of 1,000 texts embedded today`,
-    generate: `${answers.toLocaleString("en-US")} ${answers === 1 ? "answer" : "answers"} today`,
-  };
+export function embedLabel(usage: Usage | undefined): string {
+  return `${(usage?.gemini?.embed ?? 0).toLocaleString("en-US")} of 1,000 texts embedded today`;
 }
+
+/** Usage is counted per provider; an answer model is named by its writer. */
+const PROVIDER: Record<AnswerModelName, string> = { gemini: "gemini", claude: "anthropic" };
+
+/** "14 answers today" for one answer model. */
+export function answersLabel(usage: Usage | undefined, name: AnswerModelName): string {
+  const n = usage?.[PROVIDER[name]]?.generate ?? 0;
+  return `${n.toLocaleString("en-US")} ${n === 1 ? "answer" : "answers"} today`;
+}
+
+export type AnswerModelName = "gemini" | "claude";
+
+export type AnswerModel = {
+  name: AnswerModelName;
+  label: string; // "Claude Haiku"
+  model: string; // "claude-haiku-5-5"
+  available: boolean; // its API key is set on the server
+  detail: string;
+};
 
 export type SopStatus = {
   encoder: string;
   active: SopIndex | null;
   latest?: ResyncJob | null; // Admins only
-  generator?: string; // Admins only: the Gemini model that writes answers
+  answer_models?: { chosen: AnswerModelName; options: AnswerModel[] }; // Admins only
   usage?: Usage; // Admins only: today's requests (UTC)
 };
+
+export type ChooseResult = { ok: true } | { ok: false; error: string };
+
+/** Saves the Admin's answer model; the other, if its key is set, is the backup. */
+export async function setAnswerModel(name: AnswerModelName, fetchFn: typeof fetch = fetch): Promise<ChooseResult> {
+  let res: Response;
+  try {
+    res = await fetchFn("/api/backend/assistant/answer-model", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+  } catch {
+    return { ok: false, error: OFFLINE };
+  }
+  if (res.ok) return { ok: true };
+  let detail: unknown;
+  try {
+    detail = ((await res.json()) as { detail?: unknown }).detail;
+  } catch {
+    detail = undefined;
+  }
+  if (typeof detail === "string") return { ok: false, error: detail };
+  if (res.status === 403) return { ok: false, error: "Only an Admin can change the answer model." };
+  return { ok: false, error: `Saving the answer model failed (error ${res.status}). Try again.` };
+}
 
 export type StartResyncResult = { ok: true; job: ResyncJob } | { ok: false; error: string };
 

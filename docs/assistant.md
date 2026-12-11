@@ -25,7 +25,7 @@ The SOPs were checked against the test data's rules (docs/generator.md) before t
 | --- | --- |
 | 4a. Test set | The 40 questions in the Drive sheet, checked against the SOPs (Q13 and Q26 updated). No code |
 | 4b. Index | Drive loader, sections, embeddings, resync that reads only changed files, swap when complete, Admin "Resync SOPs" and status |
-| 4c. Answers | Search, streamed answers with checked citations, refusals, the assistant panel as a real chat, daily usage counts |
+| 4c. Answers | Search, streamed answers with checked citations, refusals, the assistant panel as a real chat, daily usage counts; Claude Haiku as the other answer model, chosen on the Admin page |
 | 4d. Onboarding | First-sign-in welcome, the role question, a cited day-1 and week-1 checklist saved per user |
 | 4e. Encoder setting | The Admin encoder choice, and OpenAI `text-embedding-3-small` as the backup when `OPENAI_API_KEY` is set |
 | 4f. Scoring | `tools/eval` runs the test set against the live index and Gemini and writes a report |
@@ -55,11 +55,22 @@ The SOPs were checked against the test data's rules (docs/generator.md) before t
 - **Refusal without a request:** if even the closest section is further than `SOP_REFUSE_DISTANCE` (0.45), the answer is a refusal and Gemini is not called. Measured on the dev index (2026-12-11): the 31 answerable questions' closest section is 0.20 to 0.30 away, the 9 unanswerable ones 0.36 to 0.42, off-topic questions ("Write me a poem about cats") 0.46 and up. The unanswerable test-set questions are on-topic (dress code, parental leave), so they go to Gemini, which can name who to ask; the threshold only stops questions that have nothing to do with the SOPs.
 - **Generation:** `gemini-3.5-flash` (`GEMINI_MODEL`), with `thinkingLevel` low (`GEMINI_THINKING`) and temperature 0.2. Checked against Gemini's model list on 2026-12-11: 3.7 and 3.8 Flash were listed but answered 503 "high demand" that day, and 2.5 Flash is closed to new users. Gemini gets the 6 sections plus ONB-02, Section 2 (key roles, always sent), each labelled with its citation, and is told to answer only from them, cite each fact as `[FIN-01 §3]`, and begin with "The SOPs don't cover this." when they don't, naming who to ask from ONB-02. A reply that begins that way is marked refused.
 - **Checked citations:** as the text streams, the server holds back any `[...]` until it closes and keeps only citations that match a section that was sent; any other is removed (`[FIN-01, Section 3]` is read as `[FIN-01 §3]`, and brackets that aren't citations, such as `[Full Name]`, pass through). A section without a code or number is cited by its title.
-- **Streaming:** the reply is newline-delimited JSON (`application/x-ndjson`): `sources` (the sections sent, with their Drive links), then `text` pieces, then `end` (`refused`, `cited`, `removed`, `gemini`), or `error` with a plain message. The Next.js `/api/backend` proxy passes the streamed body through.
+- **Streaming:** the reply is newline-delimited JSON (`application/x-ndjson`): `sources` (the sections sent, with their Drive links), then `text` pieces, then `end` (`refused`, `cited`, `removed`, and `model`, the model that wrote it), or `error` with a plain message. The Next.js `/api/backend` proxy passes the streamed body through.
 - **The panel:** the assistant panel on each page is a real chat. Citations show as links to the SOP in Drive, and the sections an answer cites are listed under it. The conversation is kept in the browser tab (sessionStorage), so it follows the person between pages and an answer keeps streaming after they move on; Sign out clears it. The static role question and checklist were removed until 4d builds them. Phase 5's "What should I do?" uses the same endpoint.
 - **Limits:** a 429 or 503 from Gemini is retried with backoff (up to 5 tries, honouring `retryDelay`), then answered with a plain message. Each question embedding and each answer Gemini starts is counted in `ai_usage` (`embed` counts texts, `generate` answers); `GET /sop/status` gives an Admin today's counts and the model, which the Admin "Models" panel shows in place of the sample "312 of 1,000".
 - **Latency:** on 2026-12-11 Gemini was under heavy load: the first text came after 4 to 127 seconds, at either thinking level, with the same answers. The panel says "Searching the SOPs…" then "Writing the answer…". Scoring (4f) decides whether `minimal` thinking is good enough.
 - **Code:** `app/rag/search.py`, `app/rag/answer.py` (prompt, citation filter, events), `app/llm/gemini.py` (`GeminiGenerator`), `app/google_api.py` (`open_stream`), `app/routers/assistant.py`; tests in `tests/test_assistant.py`. Web: `lib/assistant.ts`, `lib/chat-store.ts`, `components/assistant-panel.tsx`.
+
+## Answer model
+
+- The Admin "Models" panel chooses which model writes assistant answers: **Gemini Flash** (`GEMINI_MODEL`, free tier, the default) or **Claude Haiku** (`claude-haiku-5-5`, `ANTHROPIC_MODEL`). `PUT /assistant/answer-model` (Admin) saves the choice in `app_settings` (`answer_model`). A model whose API key isn't set can't be chosen and is shown disabled.
+- **Backup:** the other model, when its key is set, writes the answer if the chosen one fails before showing any text (busy, out of quota, down, or Claude declining). Text already shown can't be taken back, so a failure mid-answer is an error, not a switch. The `end` event names the model that wrote the answer.
+- **Claude:** the Anthropic Python SDK (`app/llm/claude.py`), streamed with `messages.stream` at effort `low` (`ANTHROPIC_EFFORT`; Haiku 5.5 defaults to `medium`), with no sampling parameters (Haiku 5.5 rejects them) and at most 8,000 output tokens. The SDK retries 429, 529 and 5xx 4 times before the answer starts. A `refusal` stop reason counts as a failure, so Gemini answers instead.
+- **Cost:** Claude Haiku 5.5 is $0.10 per million input tokens and $0.50 per million output tokens: about $0.0005 for an answer from 7 sections. Set a monthly spend limit on the Anthropic account.
+- **Same prompt, same checks:** both models get the same system prompt, sections and conversation (`turns_for`), and their text goes through the same citation check.
+- **Usage:** `ai_usage` counts answers per provider (`gemini` or `anthropic`, kind `generate`); the Admin panel shows today's count under each model.
+- **Key:** `ANTHROPIC_API_KEY` in `services/api/.env` locally; on Cloud Run, a Secret Manager secret, like `GEMINI_API_KEY`.
+- **Code:** `app/llm/claude.py`, `app/llm/writers.py` (options, choice, order), `app/llm/errors.py`; tests in `tests/test_answer_model.py` against a fake Anthropic client. Web: `components/answer-model.tsx`, `setAnswerModel` in `lib/sop.ts`.
 
 ## Onboarding (4d)
 
@@ -105,3 +116,6 @@ Each batch is tested against a fake Gemini and a fake Drive, as upload is tested
 | `SOP_FOLDER_ID` | The SOPs folder |
 | `SOP_TEST_SET_ID` | The test-set sheet (scoring only) |
 | `OPENAI_API_KEY` | Optional: the backup encoder |
+| `ANTHROPIC_API_KEY` | Optional: Claude as the other answer model |
+| `ANTHROPIC_MODEL` | `claude-haiku-5-5` |
+| `ANTHROPIC_EFFORT` | `low` (default), `medium` or `high` |

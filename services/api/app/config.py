@@ -30,6 +30,11 @@ class Settings(BaseSettings):
     # unanswerable 0.36 to 0.42, off-topic ones 0.46 and up.
     sop_refuse_distance: float = 0.45
     openai_api_key: str = ""  # optional backup encoder (batch 4e)
+    # Claude, the other answer writer (docs/assistant.md, "Answer model"): the cheapest
+    # current Claude, at low effort.
+    anthropic_api_key: str = ""
+    anthropic_model: str = "claude-haiku-5-5"
+    anthropic_effort: str = "low"  # low | medium | high
 
 
 @lru_cache

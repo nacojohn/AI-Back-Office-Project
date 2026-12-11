@@ -138,7 +138,7 @@ def test_an_answer_streams_sources_then_text_then_the_end(indexed, google, sessi
         "refused": False,
         "cited": ["FIN-01 §4"],
         "removed": 0,
-        "gemini": True,
+        "model": "gemini-3.5-flash",
     }
     # One question embedding, not paced, and one answer.
     (embed,) = google.calls("embed")
@@ -169,7 +169,7 @@ def test_a_question_far_from_every_section_is_refused_without_gemini(indexed, go
     events = ask(indexed, "Write me a poem about cats.")
     assert events[0] == {"type": "sources", "sources": []}
     assert text_of(events).startswith("The SOPs don't cover this.")
-    assert events[-1]["refused"] is True and events[-1]["gemini"] is False
+    assert events[-1]["refused"] is True and events[-1]["model"] is None
     assert google.calls("generate") == []
     assert usage(sessions) == {"embed": 1}
 
@@ -237,5 +237,6 @@ def test_the_admin_status_shows_todays_usage(indexed):
     ask(indexed, SEPARATION)
     admin = indexed.get("/sop/status", headers=headers()).json()
     assert admin["usage"] == {"gemini": {"embed": 1, "generate": 1}}
-    assert admin["generator"] == SETTINGS.gemini_model
+    assert admin["answer_models"]["chosen"] == "gemini"
+    assert [o["name"] for o in admin["answer_models"]["options"]] == ["gemini", "claude"]
     assert "usage" not in indexed.get("/sop/status", headers=headers("staff")).json()

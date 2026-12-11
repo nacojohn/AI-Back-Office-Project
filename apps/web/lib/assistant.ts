@@ -12,7 +12,7 @@ export type Source = {
 export type AskEvent =
   | { type: "sources"; sources: Source[] }
   | { type: "text"; text: string }
-  | { type: "end"; refused: boolean; cited: string[]; removed: number; gemini: boolean }
+  | { type: "end"; refused: boolean; cited: string[]; removed: number; model: string | null }
   | { type: "error"; message: string };
 
 export type Turn = { role: "user" | "assistant"; text: string };

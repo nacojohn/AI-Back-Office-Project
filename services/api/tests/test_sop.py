@@ -453,7 +453,25 @@ def test_status_before_any_index(api):
         "encoder": "gemini-embedding-001",
         "active": None,
         "latest": None,
-        "generator": "gemini-3.5-flash",
+        "answer_models": {
+            "chosen": "gemini",
+            "options": [
+                {
+                    "name": "gemini",
+                    "label": "Gemini Flash",
+                    "model": "gemini-3.5-flash",
+                    "available": True,
+                    "detail": "Free tier. Inputs may be used to improve Google's products.",
+                },
+                {
+                    "name": "claude",
+                    "label": "Claude Haiku",
+                    "model": "claude-haiku-5-5",
+                    "available": False,
+                    "detail": "Set ANTHROPIC_API_KEY on the server to use it.",
+                },
+            ],
+        },
         "usage": {},
     }
 

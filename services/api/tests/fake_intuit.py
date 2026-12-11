@@ -43,6 +43,7 @@ SETTINGS = Settings(
     qbo_token_key=Fernet.generate_key().decode(),
     gemini_api_key="gemini-key",
     gemini_model="gemini-3.5-flash",
+    anthropic_api_key="",  # not from .env: tests that use Claude set it
     gemini_embed_model="gemini-embedding-001",
     sop_folder_id="folder-sops",
 )

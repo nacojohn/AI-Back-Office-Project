@@ -1,4 +1,5 @@
 import { UsersPanel } from "@/components/admin-users";
+import { AnswerModelChoice } from "@/components/answer-model";
 import { QboPanel } from "@/components/qbo-panel";
 import { ResetForm } from "@/components/reset-form";
 import { SopPanel } from "@/components/sop-panel";
@@ -6,7 +7,7 @@ import { listOpenInvites, listUsers, type User } from "@/lib/auth/core";
 import { requireAdmin } from "@/lib/auth/session";
 import { callBackend } from "@/lib/backend";
 import { isConnectResult, type QboStatus } from "@/lib/qbo";
-import { type SopStatus, usageLabel } from "@/lib/sop";
+import { embedLabel, type SopStatus } from "@/lib/sop";
 
 function Panel({ title, badge, action, children }: {
   title: string;
@@ -63,7 +64,6 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
     qboStatus(admin),
     sopStatus(admin),
   ]);
-  const usage = usageLabel(sop?.usage);
   return (
     <main className="flex min-w-0 max-w-[1180px] flex-1 flex-col gap-5 px-10 py-8">
       <h1 className="font-display text-[30px] font-semibold leading-[38px]">Admin settings</h1>
@@ -76,7 +76,7 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
         <Panel title="Models">
           <fieldset className="flex flex-col gap-2">
             <legend className="pb-1.5 text-sm font-medium">Encoder for SOP search</legend>
-            {encoders(usage.embed).map((e) => (
+            {encoders(embedLabel(sop?.usage)).map((e) => (
               <label
                 key={e.name}
                 className="flex items-start gap-2.5 rounded-[10px] border border-field p-3 text-sm has-[:checked]:border-2 has-[:checked]:border-brand has-[:checked]:bg-brand-50"
@@ -90,13 +90,7 @@ export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
             ))}
             <span className="text-[13px] text-muted">Switching encoders runs a full SOP resync.</span>
           </fieldset>
-          <div className="flex flex-col gap-0.5 text-sm">
-            <span className="font-medium">Generator</span>
-            <span className="text-muted">
-              {sop?.generator ?? "Gemini Flash"}, free tier · {usage.generate}. Writes assistant answers, flag
-              explanations and email drafts.
-            </span>
-          </div>
+          <AnswerModelChoice status={sop} />
         </Panel>
 
         <UsersPanel users={users} invites={invites} currentUserId={admin.id} />
