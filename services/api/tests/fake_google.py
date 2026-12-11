@@ -30,6 +30,7 @@ class FakeGoogle:
         self.page_size = 100
         self.queue: list[httpx.Response] = []  # canned answers served first
         self.embed_queue: list[httpx.Response] = []  # canned answers to Gemini only
+        self.openai_queue: list[httpx.Response] = []  # canned answers to OpenAI only
         # What Gemini writes next, in pieces, or a canned answer; else it cites the
         # first section it was sent.
         self.generate_queue: list[list[str] | httpx.Response] = []
@@ -82,11 +83,16 @@ class FakeGoogle:
             for item in json.loads(r.content)["requests"]
         ]
 
+    def openai_texts(self) -> list[str]:
+        return [t for r in self.calls("openai") for t in json.loads(r.content)["input"]]
+
     @staticmethod
     def kind(request: httpx.Request) -> str:
         path = request.url.path
         if path.endswith(":batchEmbedContents"):
             return "embed"
+        if request.url.host == "api.openai.com":
+            return "openai"
         if path.endswith(":streamGenerateContent"):
             return "generate"
         if path.endswith(":generateContent"):
@@ -108,6 +114,10 @@ class FakeGoogle:
             return self.embed_queue.pop(0)
         if kind == "embed":
             return self.embed(request)
+        if kind == "openai" and self.openai_queue:
+            return self.openai_queue.pop(0)
+        if kind == "openai":
+            return self.openai(request)
         if kind == "generate":
             return self.generate(request)
         if kind == "structured":
@@ -149,6 +159,20 @@ class FakeGoogle:
             assert item["taskType"] in ("RETRIEVAL_DOCUMENT", "RETRIEVAL_QUERY")
             out.append({"values": fake_vector(item["content"]["parts"][0]["text"])})
         return httpx.Response(200, json={"embeddings": out})
+
+    def openai(self, request: httpx.Request) -> httpx.Response:
+        """OpenAI's embeddings endpoint; vectors come back in reverse order, with their
+        index, to test that they are put back in order."""
+        if request.headers.get("authorization") != "Bearer openai-key":
+            return httpx.Response(401, json={"error": {"message": "Incorrect API key provided"}})
+        body = json.loads(request.content)
+        assert body["model"] == "text-embedding-3-small" and body["dimensions"] == 768
+        assert len(body["input"]) <= 2048
+        data = [
+            {"object": "embedding", "index": i, "embedding": fake_vector("openai:" + text)}
+            for i, text in enumerate(body["input"])
+        ]
+        return httpx.Response(200, json={"object": "list", "data": data[::-1]})
 
     def generate(self, request: httpx.Request) -> httpx.Response:
         if request.headers.get("x-goog-api-key") != "gemini-key":

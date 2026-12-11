@@ -31,10 +31,22 @@ export type ResyncJob = Omit<UploadJob, "result"> & {
 /** Requests to AI providers today (UTC): {"gemini": {"embed": 112, "generate": 14}}. */
 export type Usage = Record<string, Record<string, number>>;
 
-/** "312 of 1,000 texts embedded today": the free tier's daily limit counts texts. */
-export function embedLabel(usage: Usage | undefined): string {
-  return `${(usage?.gemini?.embed ?? 0).toLocaleString("en-US")} of 1,000 texts embedded today`;
+/** Texts embedded today by one encoder: "312 of 1,000 texts embedded today" for Gemini, whose
+ *  free tier's daily limit counts texts, or "40 texts embedded today" for OpenAI. */
+export function embedLabel(usage: Usage | undefined, name: EncoderName = "gemini"): string {
+  const n = (usage?.[name]?.embed ?? 0).toLocaleString("en-US");
+  return name === "gemini" ? `${n} of 1,000 texts embedded today` : `${n} texts embedded today`;
 }
+
+export type EncoderName = "gemini" | "openai";
+
+export type EncoderOption = {
+  name: EncoderName;
+  label: string; // "OpenAI"
+  model: string; // "text-embedding-3-small", as an index records it
+  available: boolean; // its API key is set on the server
+  detail: string;
+};
 
 /** Usage is counted per provider; an answer model is named by its writer. */
 const PROVIDER: Record<AnswerModelName, string> = { gemini: "gemini", claude: "anthropic" };
@@ -59,11 +71,39 @@ export type SopStatus = {
   encoder: string;
   active: SopIndex | null;
   latest?: ResyncJob | null; // Admins only
+  encoders?: { chosen: EncoderName; options: EncoderOption[] }; // Admins only
   answer_models?: { chosen: AnswerModelName; options: AnswerModel[] }; // Admins only
   usage?: Usage; // Admins only: today's requests (UTC)
 };
 
 export type ChooseResult = { ok: true } | { ok: false; error: string };
+
+export type EncoderResult = { ok: true; job: ResyncJob | null } | { ok: false; error: string };
+
+/** Saves the Admin's encoder. When the active index was built with another, the backend starts
+ *  the full resync that rebuilds it and returns that job; otherwise job is null. */
+export async function setEncoder(name: EncoderName, fetchFn: typeof fetch = fetch): Promise<EncoderResult> {
+  let res: Response;
+  try {
+    res = await fetchFn("/api/backend/sop/encoder", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+  } catch {
+    return { ok: false, error: OFFLINE };
+  }
+  if (res.ok) return { ok: true, job: ((await res.json()) as { job: ResyncJob | null }).job };
+  let detail: unknown;
+  try {
+    detail = ((await res.json()) as { detail?: unknown }).detail;
+  } catch {
+    detail = undefined;
+  }
+  if (typeof detail === "string") return { ok: false, error: detail };
+  if (res.status === 403) return { ok: false, error: "Only an Admin can change the encoder." };
+  return { ok: false, error: `Saving the encoder failed (error ${res.status}). Try again.` };
+}
 
 /** Saves the Admin's answer model; the other, if its key is set, is the backup. */
 export async function setAnswerModel(name: AnswerModelName, fetchFn: typeof fetch = fetch): Promise<ChooseResult> {

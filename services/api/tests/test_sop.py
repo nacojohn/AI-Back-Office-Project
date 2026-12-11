@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.db.models import AiUsage, AppSetting, Job, SopChunk, SopIndex
+from app.llm import encoders
 from app.llm.gemini import GeminiEncoder, TextPacer
 from app.rag.drive import (
     DOCX,
@@ -21,7 +22,7 @@ from app.rag.drive import (
     docx_to_markdown,
     pdf_to_markdown,
 )
-from app.rag.index import ENCODER_SETTING, run_resync
+from app.rag.index import run_resync
 from app.rag.sections import MAX_CHARS, chunk, parse, split
 from tests.fake_google import FOLDER, docx_bytes, pdf_bytes, too_many
 from tests.fake_intuit import SETTINGS, Clock, headers
@@ -351,13 +352,22 @@ def test_full_resync_and_a_new_encoder_read_everything(sessions, google, ghttp):
     assert len(google.embedded_texts()) == 6
 
     google.requests.clear()
-    with sessions() as db:
-        db.add(AppSetting(key=ENCODER_SETTING, value={"name": "gemini-embedding-002"}))
-        db.commit()
-    job = resync(sessions, ghttp)
-    assert job.result["full_reason"] == "the encoder changed to gemini-embedding-002"
+    job = resync(
+        sessions, ghttp, settings=SETTINGS.model_copy(update={"gemini_embed_model": "gemini-x"})
+    )
+    assert job.result["full_reason"] == "the encoder changed to gemini-x"
     assert len(google.embedded_texts()) == 6
-    assert "models/gemini-embedding-002:" in str(google.calls("embed")[0].url)
+    assert "models/gemini-x:" in str(google.calls("embed")[0].url)
+
+    google.requests.clear()
+    with sessions() as db:
+        db.add(AppSetting(key=encoders.SETTING, value={"name": "openai"}))
+        db.commit()
+    job = resync(
+        sessions, ghttp, settings=SETTINGS.model_copy(update={"openai_api_key": "openai-key"})
+    )
+    assert job.result["full_reason"] == "the encoder changed to text-embedding-3-small"
+    assert google.calls("embed") == [] and len(google.openai_texts()) == 6
 
 
 def test_a_failed_build_keeps_the_old_index(sessions, google, ghttp):
@@ -453,6 +463,26 @@ def test_status_before_any_index(api):
         "encoder": "gemini-embedding-001",
         "active": None,
         "latest": None,
+        "encoders": {
+            "chosen": "gemini",
+            "options": [
+                {
+                    "name": "gemini",
+                    "label": "Gemini",
+                    "model": "gemini-embedding-001",
+                    "available": True,
+                    "detail": "Free tier, 1,000 texts a day. Inputs may be used to improve "
+                    "Google's products.",
+                },
+                {
+                    "name": "openai",
+                    "label": "OpenAI",
+                    "model": "text-embedding-3-small",
+                    "available": False,
+                    "detail": "Set OPENAI_API_KEY on the server to use it.",
+                },
+            ],
+        },
         "answer_models": {
             "chosen": "gemini",
             "options": [

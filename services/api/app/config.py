@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     # unanswerable 0.36 to 0.42, off-topic ones 0.46 and up.
     sop_refuse_distance: float = 0.45
     openai_api_key: str = ""  # optional backup encoder (batch 4e)
+    # OpenAI's distances run higher than Gemini's (dev, 2026-12-11: answerable 0.32 to
+    # 0.43, dress code 0.60, a poem about cats 0.87), so it has its own threshold.
+    openai_refuse_distance: float = 0.75
     # Claude, the other answer writer (docs/assistant.md, "Answer model"): the cheapest
     # current Claude, at low effort.
     anthropic_api_key: str = ""

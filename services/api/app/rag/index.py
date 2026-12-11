@@ -17,10 +17,10 @@ from sqlalchemy import delete, insert, literal, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import Settings
-from app.db.models import AppSetting, SopChunk, SopIndex
+from app.db.models import SopChunk, SopIndex
 from app.google_api import GoogleApiError
-from app.llm import usage
-from app.llm.gemini import GeminiEncoder
+from app.llm import encoders
+from app.llm.errors import EncoderError
 from app.rag.drive import READABLE, DriveClient, DriveFile, TokenSource
 from app.rag.sections import chunk
 from app.uploads.job import STOPPED, _aware, job_updater
@@ -28,26 +28,11 @@ from app.uploads.job import STOPPED, _aware, job_updater
 log = logging.getLogger(__name__)
 
 KIND = "resync"
-ENCODER_SETTING = "sop_encoder"
-EXPECTED = (GoogleApiError,)
+EXPECTED = (GoogleApiError, EncoderError)
 
 
 class ResyncError(Exception):
     """A resync that can't go ahead; the message is fit to show an Admin."""
-
-
-def encoder_name(db: Session, settings: Settings) -> str:
-    """The encoder new indexes are built with: the Admin's choice (batch 4e), else
-    GEMINI_EMBED_MODEL."""
-    row = db.get(AppSetting, ENCODER_SETTING)
-    chosen = (row.value or {}).get("name") if row else None
-    return chosen or settings.gemini_embed_model
-
-
-def make_encoder(name: str, settings: Settings, http: httpx.Client, on_request) -> GeminiEncoder:
-    if name.startswith("gemini"):
-        return GeminiEncoder(http, settings.gemini_api_key, name, on_request)
-    raise ResyncError(f"The encoder {name} is not available.")
 
 
 def active_index(db: Session) -> SopIndex | None:
@@ -209,7 +194,7 @@ def run_resync(
             )
         with sessions() as db:
             abandon_builds(db)
-            encoder_used = encoder_name(db, settings)
+            encoder_used = encoders.chosen_model(db, settings)
             previous = active_index(db)
             if previous is not None:
                 db.expunge(previous)
@@ -217,16 +202,14 @@ def run_resync(
             db.add(index)
             db.commit()
             index_id = index.id
-        count_usage = usage.recorder(sessions, "gemini", "embed")
         embedding = {"done": 0, "total": 0}
 
         def embedded(texts: int) -> None:
             # Also keeps the job fresh while the pacer waits for the next minute.
-            count_usage(texts)
             embedding["done"] += texts
             update_job(message=f"Embedding sections: {embedding['done']} of {embedding['total']}")
 
-        encoder = make_encoder(encoder_used, settings, http, embedded)
+        encoder = encoders.make(encoder_used, settings, http, sessions, embedded)
 
         drive = DriveClient(http, token)
         plan = plan_resync(drive.list_folder(settings.sop_folder_id), previous, encoder_used, full)
@@ -326,7 +309,7 @@ def status(db: Session, settings: Settings) -> dict:
     """The active index, for the Admin page's "SOP source" panel and the assistant."""
     index = active_index(db)
     return {
-        "encoder": encoder_name(db, settings),
+        "encoder": encoders.chosen_model(db, settings),
         "active": None
         if index is None
         else {

@@ -45,6 +45,7 @@ SETTINGS = Settings(
     gemini_api_key="gemini-key",
     gemini_model="gemini-3.5-flash",
     anthropic_api_key="",  # not from .env: tests that use Claude set it
+    openai_api_key="",  # not from .env: tests that use OpenAI set it
     gemini_embed_model="gemini-embedding-001",
     sop_folder_id="folder-sops",
 )

@@ -8,9 +8,9 @@ import pytest
 
 from app.config import get_settings
 from app.db.models import AiUsage, AppSetting
+from app.llm import encoders
 from app.main import app
 from app.rag.answer import Ask, CitationFilter, Turn, is_refusal, search_text
-from app.rag.index import ENCODER_SETTING
 from app.rag.sections import chunk
 from tests.fake_google import too_many
 from tests.fake_intuit import SETTINGS, headers
@@ -193,7 +193,7 @@ def test_the_conversation_is_sent_to_gemini(indexed, google):
 
 def test_the_question_uses_the_encoder_that_built_the_index(indexed, google, sessions):
     with sessions() as db:
-        db.add(AppSetting(key=ENCODER_SETTING, value={"name": "text-embedding-3-small"}))
+        db.add(AppSetting(key=encoders.SETTING, value={"name": "openai"}))
         db.commit()
     ask(indexed, SEPARATION)
     (embed,) = google.calls("embed")

@@ -17,6 +17,13 @@ export function SopPanel({ status }: { status: SopStatus | null }) {
   const [job, setJob] = useState<ResyncJob | null>(latest);
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
+  // A resync started elsewhere on the page (an encoder switch) arrives as a new latest job
+  // after a refresh: follow it.
+  const [seen, setSeen] = useState(latest?.id);
+  if (latest && latest.id !== seen) {
+    setSeen(latest.id);
+    if (latest.id !== job?.id) setJob(latest);
+  }
 
   const jobId = job?.id;
   const running = job !== null && !isFinished(job);

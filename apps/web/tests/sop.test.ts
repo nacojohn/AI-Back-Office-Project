@@ -1,7 +1,16 @@
 /** The SOP index and its resync on the Admin page (docs/assistant.md, batch 4b). */
 import { describe, expect, it, vi } from "vitest";
 
-import { getResyncJob, indexLabel, resyncProgress, startResync, type ResyncJob, type SopIndex } from "@/lib/sop";
+import {
+  embedLabel,
+  getResyncJob,
+  indexLabel,
+  resyncProgress,
+  setEncoder,
+  startResync,
+  type ResyncJob,
+  type SopIndex,
+} from "@/lib/sop";
 
 const JOB: ResyncJob = {
   id: "00000000-0000-4000-8000-000000000004",
@@ -81,5 +90,37 @@ describe("indexLabel", () => {
   it("says when the index was built and how big it is", () => {
     expect(indexLabel(INDEX)).toBe("Last resync Dec 9, 4:10 PM UTC · 1,112 sections indexed");
     expect(indexLabel(null)).toBe("Not indexed yet. Resync to build the index.");
+  });
+});
+
+describe("the encoder choice (batch 4e)", () => {
+  it("saves the encoder and returns the resync it started, if any", async () => {
+    const started = vi.fn<typeof fetch>(async () => Response.json({ chosen: "openai", job: { ...JOB, status: "queued" } }));
+    expect(await setEncoder("openai", started)).toEqual({ ok: true, job: { ...JOB, status: "queued" } });
+    const [url, init] = started.mock.calls[0];
+    expect([url, init?.method, init?.body]).toEqual(["/api/backend/sop/encoder", "PUT", JSON.stringify({ name: "openai" })]);
+
+    const same = vi.fn<typeof fetch>(async () => Response.json({ chosen: "gemini", job: null }));
+    expect(await setEncoder("gemini", same)).toEqual({ ok: true, job: null });
+  });
+
+  it("says why the encoder can't be changed", async () => {
+    const noKey = vi.fn<typeof fetch>(async () =>
+      Response.json({ detail: "OpenAI can't be chosen: OPENAI_API_KEY is not set on the server." }, { status: 409 }),
+    );
+    expect(await setEncoder("openai", noKey)).toMatchObject({ ok: false, error: expect.stringMatching(/OPENAI_API_KEY/) });
+    const staff = vi.fn<typeof fetch>(async () => new Response("", { status: 403 }));
+    expect(await setEncoder("openai", staff)).toEqual({ ok: false, error: "Only an Admin can change the encoder." });
+    const down = vi.fn<typeof fetch>(async () => {
+      throw new TypeError("fetch failed");
+    });
+    expect(await setEncoder("openai", down)).toMatchObject({ ok: false, error: expect.stringMatching(/Could not reach/) });
+  });
+
+  it("counts each encoder's texts today; only Gemini has a daily limit", () => {
+    const usage = { gemini: { embed: 112 }, openai: { embed: 1234 } };
+    expect(embedLabel(usage, "gemini")).toBe("112 of 1,000 texts embedded today");
+    expect(embedLabel(usage, "openai")).toBe("1,234 texts embedded today");
+    expect(embedLabel(undefined, "openai")).toBe("0 texts embedded today");
   });
 });

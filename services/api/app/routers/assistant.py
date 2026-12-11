@@ -16,10 +16,11 @@ from app.config import Settings, get_settings
 from app.db.models import Onboarding, SopIndex
 from app.db.session import get_db, get_sessions
 from app.google_api import GoogleApiError, get_google_http
-from app.llm import usage, writers
+from app.llm import encoders, writers
+from app.llm.errors import EncoderError
 from app.rag import onboarding
 from app.rag.answer import ROLES, Ask, Prepared, search_text, stream_answer
-from app.rag.index import ResyncError, active_index, make_encoder
+from app.rag.index import active_index
 from app.rag.search import Hit, search, sections_of
 from app.security import Caller, get_caller, require_admin, require_internal_secret
 
@@ -47,11 +48,9 @@ def find(
     try:
         # The encoder that built the index, never the setting: during an encoder switch
         # the old index answers until the new one is active.
-        encoder = make_encoder(
-            index.encoder, settings, http, usage.recorder(sessions, "gemini", "embed")
-        )
+        encoder = encoders.make(index.encoder, settings, http, sessions)
         vector = encoder.embed([text], "RETRIEVAL_QUERY", pace=False)[0]
-    except (GoogleApiError, ResyncError) as e:
+    except (GoogleApiError, EncoderError) as e:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(e)) from e
     return index, search(db, index, vector)
 
@@ -76,7 +75,7 @@ def ask(
     """Searches before the answer starts, so a missing index or a failed search is an
     ordinary error; the answer itself streams as newline-delimited JSON."""
     index, hits = find(db, settings, http, sessions, search_text(body))
-    far = not hits or hits[0].distance > settings.sop_refuse_distance
+    far = not hits or hits[0].distance > encoders.refuse_distance(index.encoder, settings)
     sections = hits if far else with_sections(db, index, hits, ROLES)
     order = writers.factories(writers.order(db, settings), settings, http, sessions, claude)
 

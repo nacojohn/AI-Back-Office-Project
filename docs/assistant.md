@@ -95,8 +95,13 @@ The SOPs were checked against the test data's rules (docs/generator.md) before t
 
 ## Encoder setting (4e)
 
-- The Admin "Models" panel's encoder choice is saved in `app_settings`. Changing it starts a full resync; questions keep using the old index until the new one is active.
-- OpenAI `text-embedding-3-small` with `dimensions: 768` is offered only when `OPENAI_API_KEY` is set; otherwise the option is shown disabled. The account should have a monthly spend limit.
+- **The choice:** the Admin "Models" panel offers **Gemini** (`GEMINI_EMBED_MODEL`, free tier, the default) or **OpenAI** `text-embedding-3-small` (paid, offered only when `OPENAI_API_KEY` is set; otherwise shown disabled). `PUT /sop/encoder` (Admin) saves it in `app_settings` (`sop_encoder`: `gemini` or `openai`).
+- **A switch rebuilds the index.** Vectors from two encoders can't be mixed, so there is no automatic fallback between them. When the active index was built with another encoder, the endpoint starts a resync, which reads every file again ("the encoder changed to …"), and returns that job; the "SOP source" panel follows it. Choosing the encoder already in use starts nothing. The choice is refused while a resync runs, since that one was started with the old encoder.
+- **Questions follow the active index**, never the setting, so the assistant keeps answering with the old index during a switch, and after a failed one. The panel then says "The assistant searches with … until a resync with … completes."
+- **OpenAI:** `POST /v1/embeddings` with `dimensions: 768` (the same column as Gemini's) and up to 256 texts a request, through the shared HTTP client and its retries. No pacer: it is paid per token, under $0.01 for a full build. Its texts are counted in `ai_usage` under `openai`, and the panel shows today's count under each encoder. Set a monthly spend limit on the OpenAI account.
+- **Each encoder has its own refusal threshold.** OpenAI's distances run higher: on dev (2026-12-11), "Who needs to approve a $3,200 payment?" was 0.32 from FIN-01 §2 with OpenAI and 0.23 with Gemini; the dress code 0.60 and 0.40; a poem about cats 0.87 and 0.46. `OPENAI_REFUSE_DISTANCE` is 0.75 for now; scoring (4f) should check it on the whole test set.
+- **First switch on dev (2026-12-11):** to OpenAI, 19 files and 112 sections in one request, 26 seconds; back to Gemini, 2 requests, 76 seconds (the pacer). The three on-topic probe questions found the same top section with both.
+- **Code:** `app/llm/encoders.py` (options, choice, threshold, factory), `app/llm/openai_api.py`, `PUT /sop/encoder` in `app/routers/sop.py`; tests in `tests/test_encoder.py`, with OpenAI in `tests/fake_google.py`. Web: `components/encoder-choice.tsx`, `setEncoder` in `lib/sop.ts`.
 
 ## Scoring (4f)
 
@@ -124,12 +129,13 @@ Each batch is tested against a fake Gemini and a fake Drive, as upload is tested
 | `GEMINI_API_KEY` | From Google AI Studio |
 | `GEMINI_MODEL` | Gemini Flash model name (`gemini-3.5-flash`) |
 | `GEMINI_THINKING` | `minimal`, `low` (default), `medium` or `high` |
-| `SOP_REFUSE_DISTANCE` | Refuse without Gemini beyond this cosine distance (0.45) |
+| `SOP_REFUSE_DISTANCE` | Refuse without a model beyond this cosine distance, for an index built with Gemini (0.45) |
 | `GEMINI_EMBED_MODEL` | `gemini-embedding-001` |
 | `GOOGLE_SERVICE_ACCOUNT_FILE` | Path to the service account's JSON key |
 | `SOP_FOLDER_ID` | The SOPs folder |
 | `SOP_TEST_SET_ID` | The test-set sheet (scoring only) |
 | `OPENAI_API_KEY` | Optional: the backup encoder |
+| `OPENAI_REFUSE_DISTANCE` | The refusal threshold for an index built with OpenAI (0.75) |
 | `ANTHROPIC_API_KEY` | Optional: Claude as the other answer model |
 | `ANTHROPIC_MODEL` | `claude-haiku-5-5` |
 | `ANTHROPIC_EFFORT` | `low` (default), `medium` or `high` |
