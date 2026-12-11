@@ -79,7 +79,7 @@ The Column Guide in `templates/Transaction Upload Template.xlsx` is the rule boo
 
 1. **Setup:** the accounts, item and payment methods, then every vendor and customer in the file (see 2b).
 2. **Skip what is there:** every transaction in QuickBooks dated within the file's first and last dates is read, and rows whose `txn_id` is in a private note are skipped. Running an interrupted upload again writes only the rest.
-3. **Two passes:** Bills, Expenses, Invoices and Deposits first; then BillPayments and Payments, so the records they link to exist. 30 rows per batch request, paced to 36 batch requests a minute: about 5 minutes for 4,700 rows.
+3. **Two passes:** Bills, Expenses, Invoices and Deposits first; then BillPayments and Payments, so the records they link to exist. 30 rows per batch request, paced under 36 batch requests a minute. QuickBooks takes about 6 seconds to answer a batch, so the wait for answers, not the pacing, sets the speed: about 280 rows a minute, or 15 to 20 minutes for 4,700 rows. Sending 3 or 4 batches at once (Intuit allows 10 requests at a time) would bring it near 5 minutes if needed.
 
 | Template type | QuickBooks record |
 | --- | --- |
@@ -96,9 +96,15 @@ The Column Guide in `templates/Transaction Upload Template.xlsx` is the rule boo
 - Rows QuickBooks refuses are counted and the first 50 are listed with Intuit's message; the other rows are still written. If a whole batch request fails, only its rows fail.
 - Event checks are paused while an upload job is running (the webhooks arrive in Phase 6).
 
-**Status:** 2c is done. Seven real rows of the generator's file (one of each type, with the payments for the bill and invoice) were written to the sandbox and read back: payments linked, bill and invoice balances 0, invoice tax 0, private notes in place; running them again wrote nothing. The full 4,719-row upload is run from the Upload page.
+**Status:** 2c is done. Seven real rows of the generator's file (one of each type, with the payments for the bill and invoice) were written to the sandbox and read back: payments linked, bill and invoice balances 0, invoice tax 0, private notes in place; running them again wrote nothing. The full 4,719-row upload then ran from the Upload page: the first run stopped at 3,852 rows when the local server stopped, and uploading again released the stuck job, skipped those 3,852 and wrote the other 867 in 3 minutes, with 0 failures.
 
-**For Phase 6:** the upload runs inside the request's process for about 5 minutes. On Cloud Run that needs CPU kept on after the response (instance-based billing, or `--no-cpu-throttling`), which affects the $0 budget.
+**Decision for Phase 6: keep the background task, upload again if it stops.** This is a demo with one Admin, and uploading again is safe: rows already in QuickBooks are skipped and a stuck job is released after 10 minutes.
+
+- On Cloud Run's default (request-based) billing, CPU is cut back as soon as `POST /uploads/write` has answered, so every upload runs throttled, not only an unlucky one. The page's progress checks every 2 seconds give the instance short bursts of full CPU and keep it from shutting down for being idle, but only when they reach the same instance. How slow it gets is only known by running one upload on Cloud Run.
+- In Phase 6, run one full upload on Cloud Run and decide. If it crawls:
+  1. Run uploads from a local server instead. The rows land in the same QuickBooks sandbox the deployed app reads. Point the local `DATABASE_URL` at the `production` branch so the `jobs` row, and the labels (2d), land in the database the deployed app uses.
+  2. Or turn on CPU always allocated (`--no-cpu-throttling`) only for demo days and turn it off afterwards, so the cost stays limited to those days.
+- Not chosen: a Cloud Run job (needs the checked rows held in storage while it runs), the browser sending rows in chunks (the tab must stay open), Cloud Tasks (the rows are over its 1 MB limit, so it needs storage too).
 
 ## What the database holds
 

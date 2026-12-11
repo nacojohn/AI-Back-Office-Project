@@ -68,6 +68,7 @@ Each finished phase or batch has automated tests for its "done when" condition.
 | Databases | Neon project `weathered-dawn-56655481`: branch `dev` for local work, `production` for deploys | No local Postgres needed; pgvector included; branches can be reset |
 | Login | Built in Next.js; Neon over HTTP (`@neondatabase/serverless`); argon2id (`@node-rs/argon2`) | ROADMAP.md puts sessions in Next.js; both libraries run on Vercel and on this Windows machine |
 | QuickBooks tokens | Fernet-encrypted in one `qbo_connection` row (`QBO_TOKEN_KEY`); OAuth state in a Next.js cookie | The refresh token rotates and must be saved by whichever process refreshes; Next.js owns the browser, FastAPI owns Intuit |
+| Upload on Cloud Run | Background task in the service; upload again if it stops. Test one upload in Phase 6; if it crawls, upload from a local server or turn on CPU always allocated for demo days ([upload.md](upload.md)) | Demo with one Admin; uploads are rare and safe to repeat (rows already in QuickBooks are skipped); keeps $0 and the file unstored |
 | Local Python driver | `postgresql+pg8000://` in `services/api/.env`; Cloud Run keeps psycopg | Windows Smart App Control blocks psycopg's compiled library on this machine |
 | Redirects after streaming | Accept a 200 with a client-side redirect when a session check fails mid-render | Next.js `cacheComponents` streams pages; no protected content is sent |
 
