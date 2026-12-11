@@ -34,21 +34,43 @@ def _aware(value: datetime) -> datetime:
     return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
-def active_upload(db: Session) -> Job | None:
-    """The upload still queued or running, if any. A stale one is marked failed."""
-    job = db.scalars(
-        select(Job)
-        .where(Job.kind == KIND, Job.status.in_(("queued", "running")))
-        .order_by(Job.created_at.desc())
-        .limit(1)
-    ).first()
-    if job and _aware(job.updated_at) < datetime.now(UTC) - STALE_AFTER:
+# Jobs that write to QuickBooks: only one runs at a time.
+WRITE_KINDS = ("upload", "reset")
+STOPPED = {
+    "upload": f"The upload stopped unexpectedly. {AGAIN}",
+    "reset": "The reset stopped unexpectedly. Run it again: it deletes what is left.",
+}
+BUSY = {
+    "upload": "An upload is still running. Wait for it to finish.",
+    "reset": "A reset is running. Wait for it to finish.",
+}
+
+
+def active_job(db: Session, kinds: tuple[str, ...] = WRITE_KINDS) -> Job | None:
+    """The job of these kinds still queued or running, if any. A stale one is marked
+    failed, so a crash can't block the next job."""
+    while True:
+        job = db.scalars(
+            select(Job)
+            .where(Job.kind.in_(kinds), Job.status.in_(("queued", "running")))
+            .order_by(Job.created_at.desc())
+            .limit(1)
+        ).first()
+        if job is None or _aware(job.updated_at) >= datetime.now(UTC) - STALE_AFTER:
+            return job
         job.status = "failed"
-        job.message = f"The upload stopped unexpectedly. {AGAIN}"
+        job.message = STOPPED.get(job.kind, "The job stopped unexpectedly.")
         job.updated_at = datetime.now(UTC)
         db.commit()
-        return None
-    return job
+
+
+def active_upload(db: Session) -> Job | None:
+    """The upload still queued or running, if any."""
+    return active_job(db, (KIND,))
+
+
+def busy_message(job: Job) -> str:
+    return BUSY.get(job.kind, "Another job is still running. Wait for it to finish.")
 
 
 def job_view(job: Job) -> dict:

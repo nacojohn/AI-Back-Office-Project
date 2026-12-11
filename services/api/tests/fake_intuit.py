@@ -17,7 +17,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.config import Settings
-from app.db.models import AnomalyLabel, Job, QboConnection
+from app.db.models import AnomalyLabel, Flag, Job, QboConnection
 from app.qbo import connection
 from app.qbo.client import Pacer, QboClient
 from app.qbo.oauth import Tokens
@@ -31,6 +31,26 @@ SETTINGS = Settings(
     qbo_redirect_uri="http://localhost:3000/api/qbo/callback",
     qbo_environment="sandbox",
     qbo_token_key=Fernet.generate_key().decode(),
+)
+
+
+TRANSACTIONS = (
+    "Bill",
+    "BillPayment",
+    "Purchase",
+    "Invoice",
+    "Payment",
+    "Deposit",
+    "CreditCardPayment",
+    "RefundReceipt",
+    "CreditMemo",
+    "SalesReceipt",
+    "Transfer",
+    "VendorCredit",
+    "JournalEntry",
+    "TimeActivity",
+    "Estimate",
+    "PurchaseOrder",
 )
 
 
@@ -51,12 +71,14 @@ class FakeIntuit:
                 {"Id": "1", "Name": "Cash", "Type": "NON_CREDIT_CARD", "Active": True},
                 {"Id": "2", "Name": "Check", "Type": "NON_CREDIT_CARD", "Active": True},
             ],
-            **{e: [] for e in ("Bill", "BillPayment", "Purchase", "Invoice", "Payment", "Deposit")},
+            **{e: [] for e in TRANSACTIONS},
         }
         self.next_id = 100
         self.refresh_tokens = 0
         self.token_error: str | None = None
         self.refuse_names: set[str] = set()
+        self.refuse_deletes: set[str] = set()  # Ids QuickBooks won't delete
+        self.refuse_once: set[str] = set()  # Ids refused on the first try only
         self.queue: list[httpx.Response] = []  # canned answers served first
         self.fail_batches = 0  # refuse this many batch requests outright
 
@@ -108,6 +130,10 @@ class FakeIntuit:
             return httpx.Response(
                 200, json={"QueryResponse": {"CompanyInfo": [{"CompanyName": "Sandbox Co"}]}}
             )
+        if "COUNT(*)" in statement:
+            return httpx.Response(
+                200, json={"QueryResponse": {"totalCount": len(self.store[entity])}}
+            )
         start = int(re.search(r"STARTPOSITION (\d+)", statement).group(1))
         size = int(re.search(r"MAXRESULTS (\d+)", statement).group(1))
         rows = self.store[entity]
@@ -123,16 +149,47 @@ class FakeIntuit:
             row.update({k: v for k, v in body.items() if k != "sparse"})
             return row
         self.next_id += 1
-        row = {"Id": str(self.next_id), "Active": True, **body}
+        row = {"Id": str(self.next_id), "SyncToken": "0", "Active": True, **body}
         self.store[entity].append(row)
         return row
+
+    def linked_to(self, entity: str, txn_id: str) -> bool:
+        """Whether a payment still applies to this bill or invoice."""
+        return any(
+            linked.get("TxnId") == txn_id and linked.get("TxnType") == entity
+            for kind in ("BillPayment", "Payment")
+            for r in self.store[kind]
+            for line in r.get("Line", [])
+            for linked in line.get("LinkedTxn", [])
+        )
+
+    def delete(self, entity: str, body: dict) -> dict:
+        """A fault, or None when deleted."""
+        row = next((r for r in self.store[entity] if r["Id"] == body["Id"]), None)
+        if row is None:
+            return {"Error": [{"Message": "Object Not Found", "code": "610"}]}
+        if body.get("SyncToken") != row.get("SyncToken"):
+            return {"Error": [{"Message": "Stale Object Error", "code": "5010"}]}
+        if body["Id"] in self.refuse_once:
+            self.refuse_once.discard(body["Id"])
+            return {"Error": [{"Message": "Try again later"}]}
+        if body["Id"] in self.refuse_deletes:
+            return {"Error": [{"Message": "Closed period", "Detail": "Books are closed"}]}
+        if self.linked_to(entity, body["Id"]):
+            return {"Error": [{"Message": "Transaction is linked", "code": "6000"}]}
+        self.store[entity].remove(row)
+        return None
 
     def batch(self, body: dict) -> list[dict]:
         out = []
         for item in body["BatchItemRequest"]:
             entity = next(e for e in self.store if e in item)
             body = item[entity]
-            if self.refuse_names & {body.get("DisplayName"), body.get("DocNumber")}:
+            if item.get("operation") == "delete":
+                fault = self.delete(entity, body)
+                result = {"Fault": fault} if fault else {entity: {**body, "status": "Deleted"}}
+                out.append({"bId": item["bId"], **result})
+            elif self.refuse_names & {body.get("DisplayName"), body.get("DocNumber")}:
                 fault = {"Error": [{"Message": "Duplicate Name Exists Error", "code": "6240"}]}
                 out.append({"bId": item["bId"], "Fault": fault})
             else:
@@ -189,6 +246,7 @@ def sessions():
     QboConnection.__table__.create(engine)
     Job.__table__.create(engine)
     AnomalyLabel.__table__.create(engine)
+    Flag.__table__.create(engine)
     return sessionmaker(bind=engine)
 
 

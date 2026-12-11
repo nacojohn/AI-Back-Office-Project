@@ -22,8 +22,9 @@ Phase 2: the Admin uploads the transaction file, the app checks every row, and t
 | 2b. QuickBooks connection | "Connect QuickBooks" on the Admin page (OAuth), encrypted refresh token in one `qbo_connection` row, client with pacing and 429 retries, setup of accounts, item, vendors and customers |
 | 2c. Write | `POST /uploads/write`, background task, `jobs` row, progress bar, skip rows already in QuickBooks, failures listed |
 | 2d. Labels upload | The answer key, matched to QuickBooks IDs through the `txn_id` in private notes, saved in `labels` |
+| 2e. Reset | "Reset QuickBooks data" on the Admin page (type CLEAR): deletes every transaction in QuickBooks, and the app's flags and labels |
 
-The reset job (CLEAR) and reading data back through change data capture follow as later Phase 2 batches.
+Reading data back through change data capture follows as a later Phase 2 batch.
 
 ## Checks (2a)
 
@@ -118,10 +119,23 @@ The answer key (`answer_key.csv` from the generator: `txn_id`, `label`, `anomaly
 
 **Status:** 2d is done. The generator's key was matched against the sandbox: 150 of 150 rows found among 4,719 transactions (111 anomalies, 39 decoys, every related row found). Reading the sandbox takes about 15 seconds, so the request answers directly rather than as a job.
 
+## Reset (2e)
+
+The Admin types CLEAR on the Admin page and presses "Reset QuickBooks data". `POST /reset` (Admin only) takes `{"confirm": "CLEAR"}`, checked by the server as well as the page. It is refused (409) when QuickBooks is not connected or an upload or another reset is running; uploads and the labels upload are refused while a reset runs. The reset is recorded in `jobs` (`kind` reset) and runs as a background task, like the upload; the page polls `GET /reset/jobs/{id}` every 2 seconds and `GET /reset/jobs/latest` picks up a running reset. A reset that has not reported for 10 minutes is marked failed.
+
+- **Scope: every transaction** in the connected company, including the sample data the sandbox came with (about 126 transactions before the first upload, dated July to December 2026, inside the generated data's months; left in place they would be unlabelled noise in Phase 3's accuracy report). Vendors, customers, accounts, the item and payment methods stay: QuickBooks can't delete them, and the next upload reuses them.
+- **In the app:** flags and labels are deleted once QuickBooks has answered the count, before any transaction is deleted, because they point at records about to go. The cached copy of QuickBooks joins them in Phase 3. Upload and reset `jobs` rows are kept as history.
+- **Order:** 16 transaction types, deleted so a record goes before what it links to: Deposit, Payment, BillPayment, CreditCardPayment, RefundReceipt, CreditMemo, SalesReceipt, Transfer, Purchase, VendorCredit, JournalEntry, TimeActivity, Bill, Invoice, Estimate, PurchaseOrder. 30 deletes per batch request, each with the record's `SyncToken`.
+- **Passes:** what QuickBooks refuses (a record still linked, a failed batch) is tried again in a second and third pass, once everything else is gone. It stops early when a pass deletes nothing more. What is left is counted and the first 50 are listed with type, Id, date and Intuit's message; running the reset again retries them.
+- **Speed:** about the upload's, since QuickBooks takes about 6 seconds a batch: 15 to 20 minutes for 4,850 transactions.
+- Event checks are paused while a reset runs, as during an upload (webhooks arrive in Phase 6).
+
+**Status:** 2e is built and tested against the fake Intuit only. It has not been run against the sandbox, which still holds the 4,719 uploaded transactions and the answer key; the Admin runs it from the Admin page when a fresh start is wanted.
+
 ## What the database holds
 
 | Table | Contents |
 | --- | --- |
-| `jobs` | One row per confirmed upload (`kind` upload): file name, size, fingerprint, who, when, status, progress, final counts, up to 50 failure messages |
+| `jobs` | One row per confirmed upload (`kind` upload): file name, size, fingerprint, who, when, status, progress, final counts, up to 50 failure messages. One row per reset (`kind` reset): who, when, status, progress, counts deleted, up to 50 transactions left |
 | `qbo_connection` | Company ID and encrypted refresh token (2b) |
 | `labels` | The answer key, which by design lives only in the app: one row per planted anomaly or decoy, with its QuickBooks type and Id (2d) |

@@ -127,11 +127,11 @@ export type UploadJob = {
 
 export type JobResult = { ok: true; job: UploadJob } | { ok: false; error: string };
 
-export function isFinished(job: UploadJob): boolean {
+export function isFinished(job: Pick<UploadJob, "status">): boolean {
   return job.status === "done" || job.status === "failed";
 }
 
-export function percentDone(job: UploadJob): number {
+export function percentDone(job: Pick<UploadJob, "status" | "progress_done" | "progress_total">): number {
   if (job.status === "done") return 100;
   if (!job.progress_total) return 0;
   return Math.min(100, Math.floor((job.progress_done / job.progress_total) * 100));

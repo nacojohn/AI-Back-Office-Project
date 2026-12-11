@@ -13,7 +13,7 @@ from app.qbo.connection import NotConnected, connected_client
 from app.qbo.oauth import NotConfigured, OAuthError
 from app.routers.uploads import read_body
 from app.security import Caller, require_admin, require_internal_secret
-from app.uploads.job import active_upload
+from app.uploads.job import active_job, busy_message
 from app.uploads.labels import (
     KEY_COLUMNS,
     LAYOUT,
@@ -63,11 +63,9 @@ async def upload_labels(
         raise HTTPException(
             status.HTTP_409_CONFLICT, detail="Connect QuickBooks on the Admin page first."
         )
-    if active_upload(db):
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            detail="An upload is still running. Upload the answer key when it has finished.",
-        )
+    busy = active_job(db)
+    if busy:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail=busy_message(busy))
 
     try:
         client = connected_client(sessions, settings, http)

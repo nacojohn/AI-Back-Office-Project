@@ -17,7 +17,7 @@ from app.qbo import connection
 from app.qbo.client import get_http
 from app.security import Caller, require_admin, require_internal_secret
 from app.uploads.checks import Report, check
-from app.uploads.job import KIND, active_upload, job_view, run_upload
+from app.uploads.job import KIND, active_job, active_upload, busy_message, job_view, run_upload
 from app.uploads.parse import FileProblem, file_type, read_rows
 from app.uploads.template import MAX_BYTES
 
@@ -102,11 +102,9 @@ async def write_upload(
         raise HTTPException(
             status.HTTP_409_CONFLICT, detail="Connect QuickBooks on the Admin page first."
         )
-    if active_upload(db):
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            detail="Another upload is still running. Wait for it to finish.",
-        )
+    busy = active_job(db)
+    if busy:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail=busy_message(busy))
 
     job = Job(
         kind=KIND,
