@@ -14,8 +14,8 @@ Last updated: Dec 10, 2026
 | UI flow (static screens from the design) | Done | `dev` · b47cfec |
 | 1. Accounts | Done | `dev` · 81327bc |
 | 2. Data in | Done: generator, upload checks, QuickBooks connection, writing, labels upload, reset (not yet run on the sandbox) and reading back through change data capture ([upload.md](upload.md)) | `dev` |
-| 3. Module 1: detection | Not started | |
-| 4. Module 2: assistant | Not started | |
+| 3. Module 1: detection | Not started (after Phase 4) | |
+| 4. Module 2: assistant | In progress: planned ([assistant.md](assistant.md)); 4a test set done; 4b index next, once the Gemini key and service account exist | |
 | 5. SOPs linked to flags | Not started | |
 | 6. Event checks and deploy | Not started | |
 
@@ -28,12 +28,13 @@ Last updated: Dec 10, 2026
 | **1. Accounts** | Sign up with invite code, sign in, argon2 password hashes, http-only cookie session, rate limiting, Admin and Staff guards, hand-seeded Admin, Admin password reset; Next.js proxy to FastAPI with the shared secret and the signed-in user | Staff can't reach Admin pages or endpoints |
 | **2. Data in** | Transaction template (open item 1 in ROADMAP.md), upload checks and preview, upload job using the QuickBooks batch endpoint with a progress bar, reset job ("CLEAR"), seeded test-data generator with decoys and answer key ([generator.md](generator.md)), labels upload, database cache sync through change data capture and the Transactions page on real data | Generated data lands in the QuickBooks sandbox and can be read back through change data capture |
 | **3. Module 1: detection** | The 11 checks on the cached copy (synced first), `flags` table, skipping repeat flags, flags inbox with related records side by side, confirm or dismiss | Accuracy report on months 13 to 18 |
-| **4. Module 2: assistant** | 15 to 25 SOPs written to match the detector's limits, Drive loader for Docs, PDF and DOCX, index rebuilt and swapped in only when complete, encoder setting, streamed answers with citations and refusals, onboarding checklist | Grounding and refusal scores on the 40-question set |
+| **4. Module 2: assistant** | The 19 SOPs in Drive checked against the detector's limits, Drive loader for Docs, PDF and DOCX, index that rereads only changed files and is swapped in only when complete, encoder setting, streamed answers with checked citations and refusals, onboarding checklist ([assistant.md](assistant.md)) | Section, citation, refusal and correctness scores on the 40-question test set meet the targets in assistant.md |
 | **5. SOPs linked to flags** | Flag explanations cite the SOP section they break (cached); "What should I do?"; draft follow-up email | Every flag type has an SOP citation |
 | **6. Event checks and deploy** | QuickBooks webhooks with signature checks, paused during uploads; in-app alerts; Cloud Run and Vercel deploys; Secret Manager; $5 budget alert; cold-start decision (open item 6 in ROADMAP.md) | Running in production at $0 a month |
 
 Phases 3 and 4 don't depend on each other once Phase 2 is done, so their order
-can switch.
+can switch. Phase 4 goes first: the SOPs are where each check's reason comes
+from, so Phase 3's checks can record real SOP sections from the start.
 
 ### Tests by phase
 
@@ -57,7 +58,7 @@ Each finished phase or batch has automated tests for its "done when" condition.
 | Phase | Needs |
 | --- | --- |
 | 2 | A QuickBooks developer account and sandbox app (client ID, secret, redirect URI) |
-| 4 | A Gemini API key; a Google Cloud service account and the shared Drive folder of SOPs |
+| 4 | A Gemini API key (Google AI Studio); a Google Cloud service account with the Drive API on and a JSON key; the "AI Project Demo Docs" folder shared with it as Viewer. Optional: an OpenAI API key with a spend limit |
 | 6 | A Google Cloud project with billing, a Vercel project |
 
 ## Decisions
@@ -83,6 +84,10 @@ Each finished phase or batch has automated tests for its "done when" condition.
   static pages, so later phases replace sample data rather than build layouts.
 - Local development uses the Neon `dev` branch with the pg8000 driver, instead
   of the psycopg driver (blocked on this machine).
+- Phase 4 comes before Phase 3. The SOPs already existed in Drive, so Phase 4
+  checks them against the test data instead of writing them; three were edited
+  to match (assistant.md).
+- The database cache sync moved from Phase 3 into Phase 2 (batch 2f).
 
 ## Repo layout
 

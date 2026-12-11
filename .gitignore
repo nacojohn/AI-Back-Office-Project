@@ -18,6 +18,7 @@ __pycache__/
 !.env.example
 *.pem
 service-account*.json
+services/api/secrets/
 
 # generated test data and eval output
 tools/generator/output/
