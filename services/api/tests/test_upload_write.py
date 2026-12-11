@@ -5,20 +5,13 @@ import json
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-import pytest
-from fastapi.testclient import TestClient
-
-from app.config import get_settings
 from app.db.models import Job
-from app.db.session import get_db, get_sessions
-from app.main import app
-from app.qbo.client import get_http
 from app.qbo.setup import CARD, UNCATEGORIZED, ensure_company, ensure_parties
 from app.uploads.checks import check
 from app.uploads.job import run_upload
 from app.uploads.parse import read_rows
 from app.uploads.write import Writer, parties, private_note
-from tests.fake_intuit import SETTINGS, make_client, save, tokens
+from tests.fake_intuit import SETTINGS, headers, make_client, save, tokens
 from tests.test_uploads import all_types, row, to_csv
 
 
@@ -253,26 +246,6 @@ def test_job_fails_cleanly_when_not_connected(sessions, http):
 
 
 # Endpoints
-
-
-@pytest.fixture
-def api(sessions, http):
-    def db():
-        with sessions() as s:
-            yield s
-
-    before = dict(app.dependency_overrides)
-    app.dependency_overrides[get_settings] = lambda: SETTINGS
-    app.dependency_overrides[get_db] = db
-    app.dependency_overrides[get_sessions] = lambda: sessions
-    app.dependency_overrides[get_http] = lambda: http
-    yield TestClient(app)
-    app.dependency_overrides.clear()
-    app.dependency_overrides.update(before)
-
-
-def headers(access: str = "admin") -> dict:
-    return {"X-Internal-Secret": "test-secret", "X-User-Id": str(uuid4()), "X-User-Access": access}
 
 
 def post_write(api, data: bytes, sha: str | None = None, access="admin", **params):

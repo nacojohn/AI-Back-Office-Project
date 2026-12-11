@@ -15,16 +15,24 @@ class FileProblem(ValueError):
     """The file as a whole can't be checked: wrong type, unreadable or wrong header."""
 
 
-def file_type(name: str) -> str:
+def file_type(name: str, layout: str = "the template") -> str:
     lowered = name.lower()
     for ext in FILE_TYPES:
         if lowered.endswith(ext):
             return ext
-    raise FileProblem("Upload an .xlsx or .csv file made from the template.")
+    raise FileProblem(f"Upload an .xlsx or .csv file made from {layout}.")
 
 
-def read_rows(data: bytes, name: str) -> list[RawRow]:
-    ext = file_type(name)
+def read_rows(
+    data: bytes,
+    name: str,
+    columns: tuple[str, ...] = COLUMNS,
+    layout: str = "the template",
+    noun: str = "transactions",
+) -> list[RawRow]:
+    """Rows of a file whose header is exactly `columns`. `layout` and `noun` name the
+    file's layout and its rows in messages."""
+    ext = file_type(name, layout)
     table = _xlsx(data) if ext == ".xlsx" else _csv(data)
     if not table:
         raise FileProblem("The file is empty.")
@@ -32,9 +40,9 @@ def read_rows(data: bytes, name: str) -> list[RawRow]:
     header = [_header_cell(v) for v in table[0]]
     while header and header[-1] == "":
         header.pop()
-    if tuple(header) != COLUMNS:
-        missing = [c for c in COLUMNS if c not in header]
-        extra = [c for c in header if c not in COLUMNS]
+    if tuple(header) != columns:
+        missing = [c for c in columns if c not in header]
+        extra = [c for c in header if c not in columns]
         detail = []
         if missing:
             detail.append(f"missing {', '.join(missing)}")
@@ -43,18 +51,18 @@ def read_rows(data: bytes, name: str) -> list[RawRow]:
         if not detail:
             detail.append("columns are out of order")
         raise FileProblem(
-            "The header row must match the template exactly (" + "; ".join(detail) + ")."
+            f"The header row must match {layout} exactly (" + "; ".join(detail) + ")."
         )
 
     rows: list[RawRow] = []
     for number, values in enumerate(table[1:], start=2):
-        cells = list(values)[: len(COLUMNS)]
-        cells += [None] * (len(COLUMNS) - len(cells))
+        cells = list(values)[: len(columns)]
+        cells += [None] * (len(columns) - len(cells))
         if all(_blank(v) for v in cells):
             continue
-        rows.append((number, dict(zip(COLUMNS, cells, strict=True))))
+        rows.append((number, dict(zip(columns, cells, strict=True))))
     if not rows:
-        raise FileProblem("The file has a header but no transactions.")
+        raise FileProblem(f"The file has a header but no {noun}.")
     return rows
 
 

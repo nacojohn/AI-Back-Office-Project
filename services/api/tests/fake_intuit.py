@@ -7,6 +7,7 @@ import re
 from base64 import b64decode
 from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -16,7 +17,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.config import Settings
-from app.db.models import Job, QboConnection
+from app.db.models import AnomalyLabel, Job, QboConnection
 from app.qbo import connection
 from app.qbo.client import Pacer, QboClient
 from app.qbo.oauth import Tokens
@@ -187,6 +188,7 @@ def sessions():
         conn.execute(text("CREATE TABLE users (id CHAR(32) PRIMARY KEY, full_name TEXT)"))
     QboConnection.__table__.create(engine)
     Job.__table__.create(engine)
+    AnomalyLabel.__table__.create(engine)
     return sessionmaker(bind=engine)
 
 
@@ -201,3 +203,8 @@ def save(sessions, t: Tokens) -> None:
             db, SETTINGS, realm_id=REALM, company_name="Sandbox Co", tokens=t, connected_by=None
         )
         db.commit()
+
+
+def headers(access: str = "admin") -> dict:
+    """What the Next.js proxy adds for a signed-in user."""
+    return {"X-Internal-Secret": "test-secret", "X-User-Id": str(uuid4()), "X-User-Access": access}

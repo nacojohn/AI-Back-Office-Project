@@ -52,7 +52,7 @@ function Steps({ current }: { current: number }) {
   );
 }
 
-function ProblemTable({ caption, items, total }: { caption: string; items: Problem[]; total: number }) {
+export function ProblemTable({ caption, items, total }: { caption: string; items: Problem[]; total: number }) {
   return (
     <div className="card overflow-x-auto">
       <table className="data-table min-w-[760px]">

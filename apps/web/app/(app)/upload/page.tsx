@@ -1,3 +1,4 @@
+import { LabelsUpload } from "@/components/labels-upload";
 import { PageHeader } from "@/components/page-header";
 import { UploadFlow } from "@/components/upload-flow";
 import { requireAdmin } from "@/lib/auth/session";
@@ -16,6 +17,7 @@ export default async function UploadPage() {
         }
       />
       <UploadFlow />
+      <LabelsUpload />
     </main>
   );
 }

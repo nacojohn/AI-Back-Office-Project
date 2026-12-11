@@ -106,10 +106,22 @@ The Column Guide in `templates/Transaction Upload Template.xlsx` is the rule boo
   2. Or turn on CPU always allocated (`--no-cpu-throttling`) only for demo days and turn it off afterwards, so the cost stays limited to those days.
 - Not chosen: a Cloud Run job (needs the checked rows held in storage while it runs), the browser sending rows in chunks (the tab must stay open), Cloud Tasks (the rows are over its 1 MB limit, so it needs storage too).
 
+## Labels upload (2d)
+
+The answer key (`answer_key.csv` from the generator: `txn_id`, `label`, `anomaly_type`, `related_txn_ids`, `note`) is uploaded from the "Answer key" card on the Upload page, after the transactions are in QuickBooks. It is optional and only for test data.
+
+- `POST /labels?name=…` (Admin only) reads the .csv or .xlsx in memory, up to 4 MB. Every row must pass, or nothing is saved and the problems are listed (first 50): `txn_id` required, letters, numbers and dashes, unique; `label` anomaly or decoy; `anomaly_type` one of the 11 planted types for an anomaly and empty for a decoy; `related_txn_ids` separated by semicolons, not the row itself.
+- It is refused (409) when QuickBooks is not connected or an upload is running.
+- Every transaction in QuickBooks is read (the key has no dates) and each `txn_id` is found through its private note. Only reads: nothing is written to QuickBooks.
+- The saved labels are replaced by the rows found. Rows not found are listed and not saved; upload those transactions, then the key again. Related rows not found are kept with empty QuickBooks fields.
+- Each label stores the template `txn_id`, the QuickBooks type and Id (Ids are unique per type only), label, anomaly type, related rows with their QuickBooks type and Id, and the note. `GET /labels` gives the counts and when the key was saved.
+
+**Status:** 2d is done. The generator's key was matched against the sandbox: 150 of 150 rows found among 4,719 transactions (111 anomalies, 39 decoys, every related row found). Reading the sandbox takes about 15 seconds, so the request answers directly rather than as a job.
+
 ## What the database holds
 
 | Table | Contents |
 | --- | --- |
 | `jobs` | One row per confirmed upload (`kind` upload): file name, size, fingerprint, who, when, status, progress, final counts, up to 50 failure messages |
 | `qbo_connection` | Company ID and encrypted refresh token (2b) |
-| `labels` | The answer key, which by design lives only in the app (2d) |
+| `labels` | The answer key, which by design lives only in the app: one row per planted anomaly or decoy, with its QuickBooks type and Id (2d) |

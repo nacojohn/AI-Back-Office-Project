@@ -104,12 +104,21 @@ class Flag(Base):
 
 
 class AnomalyLabel(Base):
-    """Answer key for planted test anomalies. Never written to QuickBooks."""
+    """Answer key for planted test anomalies and decoys (docs/upload.md, batch 2d),
+    found in QuickBooks by the txn_id in each record's private note. Never written to
+    QuickBooks. QuickBooks Ids are unique per entity, so the type is part of the key."""
 
     __tablename__ = "labels"
+    __table_args__ = (UniqueConstraint("qbo_txn_type", "qbo_txn_id", name="uq_labels_qbo_txn"),)
 
-    qbo_txn_id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    anomaly_type: Mapped[str] = mapped_column(String(64))  # rule id, or "decoy"
+    txn_id: Mapped[str] = mapped_column(String(64), primary_key=True)  # the template's
+    qbo_txn_type: Mapped[str] = mapped_column(String(32))  # Bill, Purchase, Invoice...
+    qbo_txn_id: Mapped[str] = mapped_column(String(64))
+    label: Mapped[str] = mapped_column(String(16))  # anomaly | decoy
+    anomaly_type: Mapped[str | None] = mapped_column(String(64))  # empty for decoys
+    # Other rows involved: [{"txn_id", "qbo_txn_type", "qbo_txn_id"}]; QuickBooks
+    # fields are null when the row was not found. A flag on one counts as a catch.
+    related: Mapped[list] = mapped_column(JSON, default=list)
     notes: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 

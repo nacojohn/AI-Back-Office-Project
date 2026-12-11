@@ -13,7 +13,7 @@ Last updated: Dec 10, 2026
 | 0. Skeleton | Done | `main` · 59cda60 |
 | UI flow (static screens from the design) | Done | `dev` · b47cfec |
 | 1. Accounts | Done | `dev` · 81327bc |
-| 2. Data in | In progress: generator, upload checks, QuickBooks connection and writing done; labels upload next ([upload.md](upload.md)) | |
+| 2. Data in | In progress: generator, upload checks, QuickBooks connection, writing and labels upload done; reset job and change data capture next ([upload.md](upload.md)) | |
 | 3. Module 1: detection | Not started | |
 | 4. Module 2: assistant | Not started | |
 | 5. SOPs linked to flags | Not started | |
@@ -48,6 +48,7 @@ Each finished phase or batch has automated tests for its "done when" condition.
 | 2a. Upload checks | `services/api/tests/test_uploads.py`: every Column Guide rule, warnings, repeats, file problems, the generator's file passes, endpoint is Admin-only with a 4 MB cap; `apps/web/tests/upload.test.ts`: precheck, request, error messages, template download |
 | 2b. QuickBooks connection | `services/api/tests/test_qbo.py` (fake Intuit, SQLite): pacing, 429/503 retries, one refresh on 401, no retry of failed writes, paging, OAuth requests, tokens stored encrypted and rotated, revoked or re-keyed connections, setup creates once and reuses, refuses a wrong account type, endpoints Admin-only; `apps/web/tests/qbo.test.ts`: state cookie, state mismatch refused, Staff refused, redirect only to Intuit, code sent to FastAPI |
 | 2c. Write | `services/api/tests/test_upload_write.py` (fake Intuit, SQLite): each type's record, payments after what they pay, rows already in QuickBooks skipped, interrupted upload resumed, links to older bills, unlinked bill payments as purchases, unapplied customer payments, repeated bills paid one each, refused rows and failed batches listed, job progress and counts, endpoint refuses a changed file, no connection or a second upload, stale jobs released, Admin only; `apps/web/tests/upload.test.ts`: write request, refusal messages, job polling, progress |
+| 2d. Labels upload | `services/api/tests/test_labels.py` (fake Intuit, SQLite): every key rule, the generator's key passes, rows found by private note and saved with QuickBooks type and Id, related rows, rows not found listed, a new key replaces the old, a key with errors saves nothing, file problems, no connection or a running upload, Admin only, QuickBooks only read; `apps/web/tests/labels.test.ts`: precheck, request, refusal list, messages, summary |
 
 ### Needed before each phase
 
