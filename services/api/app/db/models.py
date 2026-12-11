@@ -108,7 +108,8 @@ class Flag(Base):
     related_txn_ids: Mapped[list] = mapped_column(JSON, default=list)  # [{"type", "id", "txn_id"}]
     explanation: Mapped[str | None] = mapped_column(Text)
     sop_citation: Mapped[str | None] = mapped_column(String(255))
-    dismiss_reason: Mapped[str | None] = mapped_column(Text)
+    # Why it was dismissed (required) or a note on confirming (optional)
+    review_note: Mapped[str | None] = mapped_column(Text)
     reviewed_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

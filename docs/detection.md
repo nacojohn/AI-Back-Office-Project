@@ -79,3 +79,19 @@ Each flag records the SOP section FIN-10, Section 3 names for it. The check name
 3.0 is ROADMAP.md's "3 to 6 times" and what months 1 to 12 support. The 6 misses are spikes at 2.8 to 2.98 times: vendors planted with several anomalies, whose median those raise (seed 5's Keystone Cleaning Tools has 3 spikes and 3 split rows).
 
 **Status:** 3b is done. On the dev cache the scan added 24 flags in 4.7 seconds beside the 91 from 3a: 14 spikes (the 10 planted, plus 3 split rows and 1 overrun row more than 3 times their vendor's usual amount) and 10 unusual combinations, all planted. Every anomaly of all 11 types is found in both windows, with no flag on a decoy or a normal row.
+
+## Flags inbox (3c)
+
+The Flags page shows one status at a time (Open, Confirmed, Dismissed, with counts), High first, then the newest transaction, 50 a page. Choosing a flag shows it beside its related records. It reads only the app's database; reviewing never writes to QuickBooks.
+
+- **Endpoints** (any signed-in user, `app/routers/flags.py`): `GET /flags?status=&severity=&page=&page_size=` (the list and the counts by status); `GET /flags/summary` (counts, open flags by severity, transactions cached, the latest scan, bills held); `GET /flags/{id}`; `POST /flags/{id}/review` with `{"action": "confirm" | "dismiss" | "reopen", "note"}`.
+- **One flag:** the reason, the check's numbers, the flagged record and its related records from the cache (date, amount, vendor and category, memo, who entered and approved it, and where it stands: "Paid Dec 3, 2026 by ACH", "Unpaid · due Jan 6, 2027", "Pays bill MPP-88412", "Paid by Card"), the other flags on the same transaction, and the reviewer, date and note.
+- **The SOP sections** a flag cites are quoted from the active SOP index ("FIN-01, Sections 2 and 5" gives both sections, each with its Drive link). Without an index, or for a section it doesn't hold, the section is named without its text. The plain-English explanation written by the LLM, "What should I do?" and the follow-up email come in Phase 5.
+- **Review (FIN-10, Section 5):** Confirm takes an optional note; Dismiss needs a reason (at most 1,000 characters); Reopen puts a reviewed flag back to open and clears the review. The reviewer and time are recorded. A dismissed flag is not raised again by the next scan (3a).
+- **High flags are dismissed by an Admin.** FIN-10, Section 5 leaves dismissing a High flag to the Controller; the app has no Controller role, so an Admin stands in for it. Staff can confirm a High flag and reopen it, and confirm or dismiss Medium and Low flags. The server refuses (403) and the page shows no Dismiss button.
+- **Not enforced:** FIN-10, Section 4 says nobody reviews a flag on a transaction they entered or approved. Sign-ins are not linked to ONB-02 names, so the app can't tell.
+- **Run full scan** is on the Overview, Transactions and Flags pages, and at the end of a finished upload. It is refused while the sync that follows an upload is still running; the button shows why.
+- **Overview** now shows real numbers: open flags by severity, transactions cached, the last scan, and bills held from the payment run (unpaid bills with an open High flag, FIN-10, Section 6), with the four most urgent open flags. The menu's Flags badge counts open flags.
+- `flags.dismiss_reason` became `review_note` (0009), since confirming takes a note too.
+
+**Status:** 3c is done. Against the dev database the API gives 115 open flags (51 High, 44 Medium, 20 Low) and 17 bills held; a separation-of-duties flag quotes FIN-01, Section 4 from the index. The pages build and the web tests pass; the inbox has not yet been clicked through in a browser.

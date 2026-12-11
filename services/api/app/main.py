@@ -2,6 +2,7 @@ from fastapi import FastAPI
 
 from app.routers import (
     assistant,
+    flags,
     health,
     labels,
     qbo,
@@ -26,5 +27,6 @@ app.include_router(reset.router)
 app.include_router(sync.router)
 app.include_router(transactions.router)
 app.include_router(scan.router)
+app.include_router(flags.router)
 app.include_router(sop.router)
 app.include_router(assistant.router)

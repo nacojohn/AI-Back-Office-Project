@@ -73,7 +73,7 @@ def to_flag(hit: Hit, trigger: str) -> Flag:
             "txn_id": row.txn_id,
             "date": row.date.isoformat(),
             "party": row.party,
-            "amount": str(row.amount),
+            "amount": f"{row.amount:.2f}",
             **hit.details,
         },
         related_txn_ids=[_related(r) for r in hit.related],

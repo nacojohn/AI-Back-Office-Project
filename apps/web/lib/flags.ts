@@ -1,0 +1,231 @@
+/** The flags inbox and the full scan (docs/detection.md, batches 3a and 3c). Shared by
+ *  the Flags and Overview pages, the scan button, the review form and tests. */
+
+import type { Severity } from "@/lib/mock-data";
+import type { UploadJob } from "@/lib/upload";
+
+export const FLAG_STATUSES = ["open", "confirmed", "dismissed"] as const;
+export type FlagStatus = (typeof FLAG_STATUSES)[number];
+export const STATUS_LABEL: Record<FlagStatus, string> = { open: "Open", confirmed: "Confirmed", dismissed: "Dismissed" };
+
+export const FLAGS_PAGE_SIZE = 50;
+
+export type FlagSummary = {
+  id: string;
+  rule_id: string;
+  title: string;
+  severity: Severity;
+  status: FlagStatus;
+  qbo_type: string;
+  qbo_id: string;
+  type: string;
+  txn_id: string | null;
+  date: string | null;
+  party: string | null;
+  amount: string | null;
+  reason: string | null;
+  sop: string | null;
+  created_at: string | null;
+  reviewed_at: string | null;
+};
+
+export type FlagCounts = Record<FlagStatus, number>;
+
+export type FlagPage = { items: FlagSummary[]; total: number; page: number; page_size: number; counts: FlagCounts };
+
+export type FlagRecord = {
+  qbo_type: string;
+  qbo_id: string;
+  type: string;
+  found: boolean;
+  txn_id: string | null;
+  ref_no?: string | null;
+  date?: string | null;
+  due_date?: string | null;
+  party?: string | null;
+  category?: string | null;
+  amount?: string | null;
+  payment_method?: string | null;
+  entered_by?: string | null;
+  approved_by?: string[];
+  memo?: string | null;
+  state?: string;
+  deleted?: boolean;
+};
+
+export type Citation = { tag: string; title: string | null; section: string | null; text: string | null; link: string | null };
+
+export type FlagDetail = FlagSummary & {
+  method: "rule" | "statistics" | null;
+  trigger: string;
+  details: Record<string, unknown>;
+  record: FlagRecord;
+  related: FlagRecord[];
+  citations: Citation[];
+  other_flags: { id: string; title: string; severity: Severity; status: FlagStatus }[];
+  review_note: string | null;
+  reviewed_by: string | null;
+};
+
+export type ScanJob = Omit<UploadJob, "result"> & {
+  result: {
+    checked?: number;
+    new?: number;
+    new_by_severity?: Partial<Record<Severity, number>>;
+    already_flagged?: number;
+  };
+};
+
+export type FlagsSummary = {
+  counts: FlagCounts;
+  open_by_severity: Record<Severity, number>;
+  held_bills: number;
+  cached: number;
+  latest_scan: ScanJob | null;
+};
+
+export type ReviewAction = "confirm" | "dismiss" | "reopen";
+
+type Params = Record<string, string | string[] | undefined>;
+
+function one(value: string | string[] | undefined): string {
+  return (Array.isArray(value) ? value[0] : value)?.trim() ?? "";
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export type Inbox = { status: FlagStatus; id: string | null; page: number };
+
+/** The inbox's state from its URL; anything unknown falls back to the default. */
+export function parseInbox(params: Params): Inbox {
+  const status = one(params.status);
+  const id = one(params.id);
+  const page = Number.parseInt(one(params.page), 10);
+  return {
+    status: (FLAG_STATUSES as readonly string[]).includes(status) ? (status as FlagStatus) : "open",
+    id: UUID.test(id) ? id : null,
+    page: Number.isFinite(page) && page > 0 ? page : 1,
+  };
+}
+
+export function listPath(inbox: Inbox, pageSize = FLAGS_PAGE_SIZE): string {
+  return `flags?${new URLSearchParams({ status: inbox.status, page: String(inbox.page), page_size: String(pageSize) })}`;
+}
+
+/** The Flags page's own URL. */
+export function inboxHref(status: FlagStatus, id?: string | null, page = 1): string {
+  const p = new URLSearchParams();
+  if (status !== "open") p.set("status", status);
+  if (page > 1) p.set("page", String(page));
+  if (id) p.set("id", id);
+  const query = p.toString();
+  return query ? `/flags?${query}` : "/flags";
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "2026-11-06" -> "Nov 6, 2026". */
+export function formatDay(iso: string | null | undefined): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso ?? "");
+  if (!m) return "";
+  return `${MONTHS[Number(m[2]) - 1]} ${Number(m[3])}, ${m[1]}`;
+}
+
+function money(amount: string | null | undefined): string {
+  return amount ? Number(amount).toLocaleString("en-US", { style: "currency", currency: "USD" }) : "";
+}
+
+/** "Bill MPP-88412" or "Expense KL-000104". */
+export function recordLabel(r: Pick<FlagRecord, "type" | "ref_no" | "txn_id" | "qbo_id">): string {
+  return `${r.type} ${r.ref_no || r.txn_id || `#${r.qbo_id}`}`;
+}
+
+/** The lines of a record card: what, when, who. */
+export function recordLines(r: FlagRecord): string[] {
+  if (!r.found) return ["No longer in the cached copy of QuickBooks"];
+  const lines = [[formatDay(r.date), money(r.amount)].filter(Boolean).join(" · ")];
+  if (r.party) lines.push(r.category ? `${r.party} · ${r.category}` : r.party);
+  if (r.memo) lines.push(r.memo);
+  if (r.entered_by) lines.push(`Entered by ${r.entered_by}`);
+  if (r.type === "Bill" || r.type === "BillPayment" || r.type === "Expense") {
+    lines.push(r.approved_by?.length ? `Approved by ${r.approved_by.join(" and ")}` : "Approved by: none recorded");
+  }
+  if (r.txn_id && r.ref_no) lines.push(r.txn_id);
+  return lines.filter(Boolean);
+}
+
+/** "2 High · 5 Medium · 9 Low", leaving out zeros. */
+export function severityLine(by: Partial<Record<Severity, number>>): string {
+  const parts = (["high", "medium", "low"] as const)
+    .filter((s) => by[s])
+    .map((s) => `${by[s]} ${s.charAt(0).toUpperCase()}${s.slice(1)}`);
+  return parts.length ? parts.join(" · ") : "None open";
+}
+
+const OFFLINE = "Could not reach the server. Check your connection and try again.";
+
+async function errorText(res: Response, what: string): Promise<string> {
+  let detail: unknown;
+  try {
+    detail = ((await res.json()) as { detail?: unknown }).detail;
+  } catch {
+    detail = undefined;
+  }
+  if (typeof detail === "string") return detail;
+  if (res.status === 401) return "Your session ended. Sign in again.";
+  if (res.status === 404) return "This flag no longer exists. Reload the page.";
+  return `${what} failed (error ${res.status}). Try again.`;
+}
+
+export type ReviewResult = { ok: true; flag: FlagDetail } | { ok: false; error: string };
+
+/** Confirms, dismisses (a reason is required, FIN-10 Section 5) or reopens a flag. */
+export async function reviewFlag(
+  id: string,
+  action: ReviewAction,
+  note: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<ReviewResult> {
+  const text = note.trim();
+  if (action === "dismiss" && !text) return { ok: false, error: "Give a reason for dismissing the flag." };
+  if (text.length > 1000) return { ok: false, error: "Keep the note under 1,000 characters." };
+  let res: Response;
+  try {
+    res = await fetchFn(`/api/backend/flags/${encodeURIComponent(id)}/review`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action, note: action === "reopen" ? "" : text }),
+    });
+  } catch {
+    return { ok: false, error: OFFLINE };
+  }
+  if (res.ok) return { ok: true, flag: (await res.json()) as FlagDetail };
+  return { ok: false, error: await errorText(res, "Saving the review") };
+}
+
+export type StartScanResult = { ok: true; job: ScanJob } | { ok: false; error: string };
+
+/** Starts a full scan: sync with QuickBooks, then every check. */
+export async function startScan(fetchFn: typeof fetch = fetch): Promise<StartScanResult> {
+  let res: Response;
+  try {
+    res = await fetchFn("/api/backend/scan", { method: "POST" });
+  } catch {
+    return { ok: false, error: OFFLINE };
+  }
+  if (res.ok) return { ok: true, job: (await res.json()) as ScanJob };
+  return { ok: false, error: await errorText(res, "Starting the scan") };
+}
+
+/** One scan's progress, or the latest scan's when id is omitted (null if none yet). */
+export async function getScanJob(id?: string, fetchFn: typeof fetch = fetch): Promise<ScanJob | null> {
+  const res = await fetchFn(`/api/backend/scan/jobs/${id ? encodeURIComponent(id) : "latest"}`, { cache: "no-store" });
+  if (!res.ok) throw new Error(`Reading the scan failed (error ${res.status}).`);
+  return (await res.json()) as ScanJob | null;
+}
+
+/** FIN-10, Section 5: only the Controller dismisses a High flag. The app has no
+ *  Controller role, so an Admin stands in for it. The server checks this too. */
+export function canDismiss(severity: Severity, access: "admin" | "staff"): boolean {
+  return severity !== "high" || access === "admin";
+}

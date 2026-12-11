@@ -3,10 +3,12 @@ import Link from "next/link";
 import { AssistantPanel } from "@/components/assistant-panel";
 import { SeverityPill } from "@/components/badges";
 import { PageHeader } from "@/components/page-header";
+import { ScanButton } from "@/components/scan-button";
 import { SyncButton } from "@/components/sync-button";
 import type { User } from "@/lib/auth/core";
 import { requireUser } from "@/lib/auth/session";
 import { callBackend } from "@/lib/backend";
+import type { ScanJob } from "@/lib/flags";
 import {
   RANGES,
   TXN_TYPES,
@@ -36,9 +38,10 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/tra
   const user = await requireUser();
   const filters = parseFilters(await searchParams);
   const now = new Date();
-  const [list, status] = await Promise.all([
+  const [list, status, scan] = await Promise.all([
     fetchJson<TxnPage>(user, backendPath(filters, now)),
     fetchJson<SyncStatus>(user, "sync/status"),
+    fetchJson<ScanJob>(user, "scan/jobs/latest"),
   ]);
 
   const subtitle = !status
@@ -63,9 +66,7 @@ export default async function TransactionsPage({ searchParams }: PageProps<"/tra
                 </Link>
               )}
               <SyncButton latest={status?.latest ?? null} disabled={!status?.connected} />
-              <button type="button" className="btn-primary">
-                Run full scan
-              </button>
+              <ScanButton latest={scan} disabled={!status?.connected} />
             </>
           }
         />

@@ -344,7 +344,9 @@ def sessions():
         dbapi_connection.create_function("gen_random_uuid", 0, lambda: uuid4().hex)
 
     with engine.begin() as conn:
-        conn.execute(text("CREATE TABLE users (id CHAR(32) PRIMARY KEY, full_name TEXT)"))
+        conn.execute(
+            text("CREATE TABLE users (id CHAR(32) PRIMARY KEY, full_name TEXT, email TEXT)")
+        )
     QboConnection.__table__.create(engine)
     Job.__table__.create(engine)
     AnomalyLabel.__table__.create(engine)

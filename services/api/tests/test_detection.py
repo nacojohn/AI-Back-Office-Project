@@ -399,7 +399,7 @@ def test_a_dismissed_flag_is_not_raised_again(sessions, seeded):
     with sessions() as db:
         for f in db.scalars(select(Flag)):
             f.status = "dismissed"
-            f.dismiss_reason = "Checked: allowed"
+            f.review_note = "Checked: allowed"
         db.commit()
     assert sum(scan(sessions).new.values()) == 0
     assert {f.status for f in flags(sessions)} == {"dismissed"}

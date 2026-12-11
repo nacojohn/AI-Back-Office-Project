@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { FileIcon } from "@/components/icons";
+import { ScanButton } from "@/components/scan-button";
 import {
   UPLOAD_ACCEPT,
   checkUpload,
@@ -179,6 +180,12 @@ function JobView({ job, onDone }: { job: UploadJob; onDone: () => void }) {
       {job.status === "done" && (
         <>
           <p role="status" className="text-[15px] font-semibold">Upload finished: {job.message}</p>
+          <div className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-line px-5 py-4">
+            <span className="text-sm text-body">
+              Run a full scan to check the new transactions against the SOPs. It reads them back from QuickBooks first.
+            </span>
+            <ScanButton latest={null} />
+          </div>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             <Tile value={r.written ?? 0} label="rows written to QuickBooks" />
             <Tile value={r.skipped ?? 0} label="rows already in QuickBooks, skipped" />

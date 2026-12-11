@@ -7,12 +7,11 @@ import { signOutAction } from "@/app/actions/auth";
 import { LogoIcon } from "@/components/icons";
 import { clearChat } from "@/lib/chat-store";
 import { clearOnboarding } from "@/lib/onboarding";
-import { flagCounts } from "@/lib/mock-data";
 
 const mainLinks = [
   { href: "/overview", label: "Overview" },
   { href: "/transactions", label: "Transactions" },
-  { href: "/flags", label: "Flags", count: flagCounts.open },
+  { href: "/flags", label: "Flags" },
 ];
 
 const adminLinks = [
@@ -20,7 +19,7 @@ const adminLinks = [
   { href: "/admin", label: "Admin settings" },
 ];
 
-function NavLink({ href, label, count }: { href: string; label: string; count?: number }) {
+function NavLink({ href, label, count }: { href: string; label: string; count?: number | null }) {
   const active = usePathname() === href;
   return (
     <Link
@@ -33,16 +32,22 @@ function NavLink({ href, label, count }: { href: string; label: string; count?: 
       }`}
     >
       {label}
-      {count !== undefined && (
+      {count ? (
         <span className="ml-auto rounded-full bg-danger-bg px-2 py-0.5 text-xs font-semibold text-danger">
           {count}
         </span>
-      )}
+      ) : null}
     </Link>
   );
 }
 
-export function Sidebar({ user }: { user: { fullName: string; access: "admin" | "staff" } }) {
+export function Sidebar({
+  user,
+  openFlags,
+}: {
+  user: { fullName: string; access: "admin" | "staff" };
+  openFlags: number | null;
+}) {
   const isAdmin = user.access === "admin";
   return (
     <nav
@@ -54,7 +59,7 @@ export function Sidebar({ user }: { user: { fullName: string; access: "admin" | 
         <span className="font-display text-lg font-semibold">Back Office</span>
       </div>
       {mainLinks.map((l) => (
-        <NavLink key={l.href} {...l} />
+        <NavLink key={l.href} {...l} count={l.href === "/flags" ? openFlags : undefined} />
       ))}
       {isAdmin && (
         <>
