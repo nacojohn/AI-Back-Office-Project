@@ -4,6 +4,7 @@ import { AssistantPanel } from "@/components/assistant-panel";
 import { SeverityLabel, SeverityPill } from "@/components/badges";
 import { FlagGuidance } from "@/components/flag-guidance";
 import { FlagReview } from "@/components/flag-review";
+import { FollowUpEmail } from "@/components/follow-up-email";
 import { ScanButton } from "@/components/scan-button";
 import type { User } from "@/lib/auth/core";
 import { requireUser } from "@/lib/auth/session";
@@ -143,6 +144,8 @@ function Detail({ flag, access }: { flag: FlagDetail; access: "admin" | "staff" 
           {flag.review_note}
         </p>
       )}
+
+      <FollowUpEmail key={`email-${flag.id}`} id={flag.id} initial={flag.follow_up} />
 
       <FlagReview
         key={`${flag.id}-${flag.status}`}

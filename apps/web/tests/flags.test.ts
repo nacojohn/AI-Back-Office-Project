@@ -3,11 +3,14 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   canDismiss,
+  draftFollowUp,
+  emailText,
   explainFlag,
   formatDay,
   getScanJob,
   inboxHref,
   listPath,
+  mailtoHref,
   parseInbox,
   recordLabel,
   recordLines,
@@ -16,6 +19,7 @@ import {
   startScan,
   writerName,
   type Explanation,
+  type FollowUp,
   type FlagRecord,
   type ScanJob,
 } from "@/lib/flags";
@@ -261,7 +265,7 @@ describe("the explanation (docs/sop-links.md, 5a)", () => {
     const cut = vi.fn<typeof fetch>(async () => stream({ type: "sections", sources: [] }));
     expect(await explainFlag(ID, false, undefined, cut)).toEqual({
       ok: false,
-      error: "The explanation was cut off. Try again.",
+      error: "The reply was cut off. Try again.",
     });
     const offline = vi.fn<typeof fetch>(async () => {
       throw new TypeError("network");
@@ -274,5 +278,50 @@ describe("the explanation (docs/sop-links.md, 5a)", () => {
     expect(writerName("gemini-3.5-flash")).toBe("Gemini Flash");
     expect(writerName("something-else")).toBe("something-else");
     expect(writerName(null)).toBe("the assistant");
+  });
+});
+
+describe("the follow-up email (docs/sop-links.md, 5b)", () => {
+  const EMAIL: FollowUp = {
+    to: "Midwest Paper",
+    to_kind: "vendor",
+    subject: "Bill MPP-88412-A & MPP-88412",
+    body: "Hello,\n\nCould you confirm?\n\nThanks",
+    sources: [],
+    model: "claude-haiku-5-5",
+    reviewer: "Adaeze Okafor",
+    written_at: null,
+    current: true,
+  };
+
+  it("streams the draft from the flag's follow-up endpoint", async () => {
+    const events = [
+      { type: "sections", sources: [] },
+      { type: "writing", model: "claude-haiku-5-5" },
+      { type: "done", follow_up: EMAIL },
+    ];
+    const fetchFn = vi.fn<typeof fetch>(
+      async () => new Response(events.map((e) => JSON.stringify(e) + "\n").join("")),
+    );
+    const seen: string[] = [];
+    expect(await draftFollowUp(ID, true, (e) => seen.push(e.type), fetchFn)).toEqual({ ok: true, followUp: EMAIL });
+    expect(seen).toEqual(["sections", "writing", "done"]);
+    expect(fetchFn.mock.calls[0][0]).toBe(`/api/backend/flags/${ID}/follow-up?again=true`);
+  });
+
+  it("passes on an error event", async () => {
+    const fetchFn = vi.fn<typeof fetch>(
+      async () => new Response(JSON.stringify({ type: "error", message: "Couldn't draft it." }) + "\n"),
+    );
+    expect(await draftFollowUp(ID, false, undefined, fetchFn)).toEqual({ ok: false, error: "Couldn't draft it." });
+  });
+
+  it("opens the email app with the subject and body, and copies it whole", () => {
+    expect(mailtoHref(EMAIL)).toBe(
+      "mailto:?subject=Bill%20MPP-88412-A%20%26%20MPP-88412&body=Hello%2C%0A%0ACould%20you%20confirm%3F%0A%0AThanks",
+    );
+    expect(emailText(EMAIL)).toBe(
+      "To: Midwest Paper\nSubject: Bill MPP-88412-A & MPP-88412\n\nHello,\n\nCould you confirm?\n\nThanks",
+    );
   });
 });

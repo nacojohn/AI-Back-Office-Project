@@ -18,6 +18,7 @@
 - API (in `services/api`): `uv run uvicorn app.main:app --reload --port 8080`, `uv run pytest`, `uv run ruff check .`, `uv run ruff format .`, `uv run alembic upgrade head`
 - Test data (in `tools/generator`, its own uv project): `uv run python -m generator [--seed 42] [--out output]`, `uv run pytest` (`GENERATOR_SEED` picks another seed), `uv run ruff check .`
 - Assistant scoring (in `tools/eval`, its own uv project; needs the API running on port 8080, reads keys from `services/api/.env`): `uv run python -m sopeval [--judge gemini|claude] [--only Q01,Q05]`, `uv run pytest`. Reports go to `tools/eval/reports/` (git-ignored)
+- Flag explanation check (in `tools/eval`, same needs): `uv run python -m flageval [--again] [--email] [--only duplicate_payment,...]`; exits 1 if any flag type fails (docs/sop-links.md, 5c)
 
 ## Databases
 - Neon project `weathered-dawn-56655481`: branch `dev` for local work, `production` (default) for deploys

@@ -10,7 +10,7 @@ section that wasn't sent is dropped."""
 import json
 import logging
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
 from pydantic import BaseModel, Field, ValidationError
@@ -87,6 +87,9 @@ for what can still be done. Never refer to "today" or to how long ago something 
 - A rule the SOPs give for one severity (such as High flags kept out of the payment \
 run, or only the Controller dismissing a High flag) applies only to a flag of that \
 severity. The flag's severity is given; don't apply a High rule to a Medium or Low flag.
+- The payment run (FIN-10, Section 6) only holds back unpaid bills with an open High \
+flag. Never say an expense, a payment, or a bill that is already paid will be held or \
+kept out of the payment run.
 
 steps: what the reviewer should do next, 2 to 6 short steps in the imperative, in the \
 order they are done: check the records first, then act, then record the outcome last.
@@ -186,34 +189,50 @@ class Progress:
 UNUSABLE = "Its reply didn't pass the citation check."
 
 
-def attempts(
-    facts: dict, sections: list[Hit], own: set[str], writers: list[Factory]
-) -> Iterator[Progress | Guidance]:
-    """Each writer in turn, as progress, until one gives usable guidance, which comes
-    last. The next writer is tried when one fails or its reply doesn't pass the check;
-    when none is left, ExplainError."""
-    turns = turns_for(facts, sections, own)
-    failure = FAILED
+def tries[T](
+    turns: list[dict],
+    system: str,
+    schema: dict,
+    accept: Callable[[dict, str], T],
+    writers: list[Factory],
+    failed: str,
+) -> Iterator[Progress | T]:
+    """Each writer in turn, as progress, until one gives a reply that `accept` (the
+    reply and the model's name) turns into a result, which comes last. The next writer
+    is tried when one fails or `accept` refuses its reply (ValidationError or
+    ExplainError); when none is left, ExplainError with `failed` or the writer's own
+    message."""
+    failure = failed
     for n, writer in enumerate(writers):
         name = None
         try:
             generator = writer()
             name = generator.name
             yield Progress("writing", name)
-            draft = Draft.model_validate(generator.structured(SYSTEM, turns, SCHEMA))
-            yield check(draft, sections, own, generator.name)
+            yield accept(generator.structured(system, turns, schema), generator.name)
             return
         except GeneratorError as e:
             failure = shown = str(e)
-            log.warning("explanation writer %d failed: %s", n, e)
+            log.warning("writer %d failed: %s", n, e)
         except (ValidationError, ExplainError) as e:
-            failure, shown = FAILED, UNUSABLE
-            log.warning("explanation writer %d returned an unusable reply: %s", n, e)
+            failure, shown = failed, UNUSABLE
+            log.warning("writer %d returned an unusable reply: %s", n, e)
         except Exception:
-            failure, shown = FAILED, "It failed."
-            log.exception("explanation writer %d failed", n)
+            failure, shown = failed, "It failed."
+            log.exception("writer %d failed", n)
         yield Progress("failed", name, shown)
     raise ExplainError(failure)
+
+
+def attempts(
+    facts: dict, sections: list[Hit], own: set[str], writers: list[Factory]
+) -> Iterator[Progress | Guidance]:
+    """The explanation, as progress then the guidance (see `tries`)."""
+
+    def accept(reply: dict, model: str) -> Guidance:
+        return check(Draft.model_validate(reply), sections, own, model)
+
+    return tries(turns_for(facts, sections, own), SYSTEM, SCHEMA, accept, writers, FAILED)
 
 
 def write(facts: dict, sections: list[Hit], own: set[str], writers: list[Factory]) -> Guidance:

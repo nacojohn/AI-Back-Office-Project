@@ -22,7 +22,7 @@ from app.detection.scan import KIND as SCAN
 from app.google_api import get_google_http
 from app.llm import writers
 from app.qbo.sync import TEMPLATE_TYPE, link_entity
-from app.rag import explain
+from app.rag import explain, follow_up
 from app.rag.answer import event
 from app.rag.index import active_index
 from app.rag.search import sections_of
@@ -254,6 +254,16 @@ def explanation_view(db: Session, flag: Flag) -> dict | None:
     }
 
 
+def follow_up_view(db: Session, flag: Flag) -> dict | None:
+    """The latest email draft, and whether it came from the active SOP index."""
+    draft = flag.follow_up
+    if not draft:
+        return None
+    index = active_index(db)
+    view = {k: v for k, v in draft.items() if k != "index"}
+    return {**view, "current": index is not None and draft.get("index") == str(index.id)}
+
+
 def facts(db: Session, flag: Flag) -> dict:
     """What the explanation writer is told about the flag: what the flag card shows."""
     d = flag.details or {}
@@ -309,6 +319,7 @@ def detail(db: Session, flag: Flag) -> dict:
         ],
         "citations": citations(db, flag.sop_citation),
         "explanation": explanation_view(db, flag),
+        "follow_up": follow_up_view(db, flag),
         "other_flags": [
             {"id": str(o.id), "title": _title(o), "severity": o.severity, "status": o.status}
             for o in sorted(others, key=lambda o: SEVERITY_ORDER.get(o.severity, 9))
@@ -392,35 +403,93 @@ def explain_flag(
     order = writers.factories(writers.order(db, settings), settings, http, sessions, claude)
     index_id = index.id
     db.rollback()  # no transaction held open while the model writes
-    sent = list({h.tag: h.view() for h in sections}.values())
 
-    def progress():
-        yield event("sections", sources=sent)
-        guidance = None
-        try:
-            for item in explain.attempts(told, sections, own, order):
-                if isinstance(item, explain.Progress):
-                    yield event(item.kind, model=item.model, message=item.message)
-                else:
-                    guidance = item
-        except explain.ExplainError as e:
-            yield event("error", message=str(e))
+    def save(s: Session, saved: Flag, guidance: explain.Guidance) -> dict:
+        saved.explanation = guidance.explanation
+        saved.next_steps = guidance.steps
+        saved.explained_sources = guidance.sources
+        saved.explained_by = guidance.model
+        saved.explained_at = datetime.now(UTC)
+        saved.explained_index = index_id
+        s.commit()
+        return {"explanation": explanation_view(s, saved)}
+
+    items = explain.attempts(told, sections, own, order)
+    return _ndjson(_progress(sessions, flag_id, sections, items, save))
+
+
+def _progress(sessions: sessionmaker, flag_id: UUID, sections, items, save):
+    """The events of one writing: "sections", then each model's "writing" and
+    "failed", then "done" with what `save` stores and returns, or "error"."""
+    yield event("sections", sources=list({h.tag: h.view() for h in sections}.values()))
+    result = None
+    try:
+        for item in items:
+            if isinstance(item, explain.Progress):
+                yield event(item.kind, model=item.model, message=item.message)
+            else:
+                result = item
+    except explain.ExplainError as e:
+        yield event("error", message=str(e))
+        return
+    with sessions() as s:  # the request's session may be closed by now
+        saved = s.get(Flag, flag_id)
+        if saved is None:
+            yield event("error", message="This flag no longer exists. Reload the page.")
             return
-        with sessions() as s:  # the request's session may be closed by now
-            saved = s.get(Flag, flag_id)
-            if saved is None:
-                yield event("error", message="This flag no longer exists. Reload the page.")
-                return
-            saved.explanation = guidance.explanation
-            saved.next_steps = guidance.steps
-            saved.explained_sources = guidance.sources
-            saved.explained_by = guidance.model
-            saved.explained_at = datetime.now(UTC)
-            saved.explained_index = index_id
-            s.commit()
-            yield event("done", explanation=explanation_view(s, saved))
+        yield event("done", **save(s, saved, result))
 
-    return _ndjson(progress())
+
+@router.post("/{flag_id}/follow-up")
+def draft_follow_up(
+    flag_id: UUID,
+    again: bool = Query(default=False, description="Draft it again even if cached"),
+    caller: Caller = Depends(get_caller),
+    db: Session = Depends(get_db),
+    sessions: sessionmaker = Depends(get_sessions),
+    settings: Settings = Depends(get_settings),
+    http: httpx.Client = Depends(get_google_http),
+    claude: anthropic.Anthropic | None = Depends(get_claude_client),
+) -> StreamingResponse:
+    """A follow-up email for the flag, to copy: never sent by the app. Streamed like the
+    explanation; the latest draft is saved on the flag and returned as one "done" until
+    the SOP index changes or another is asked for."""
+    flag = _load(db, flag_id)
+    index = active_index(db)
+    if index is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail=NO_INDEX)
+    cached = flag.follow_up or {}
+    if not again and cached.get("index") == str(index.id):
+        return _ndjson(iter([event("done", follow_up=follow_up_view(db, flag))]))
+    try:
+        sections, _ = explain.sections_for(db, index, flag.rule_id, flag.sop_citation)
+    except explain.ExplainError as e:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail=str(e)) from e
+    who = db.execute(select(User.full_name).where(User.id == caller.user_id)).first()
+    reviewer = (who.full_name or None) if who else None
+    told = facts(db, flag)
+    explanation = flag.explanation
+    order = writers.factories(writers.order(db, settings), settings, http, sessions, claude)
+    index_id = str(index.id)
+    db.rollback()  # no transaction held open while the model writes
+
+    def save(s: Session, saved: Flag, email: follow_up.Email) -> dict:
+        saved.follow_up = {
+            "to": email.to,
+            "to_kind": email.to_kind,
+            "subject": email.subject,
+            "body": email.body,
+            "sources": email.sources,
+            "model": email.model,
+            "reviewer": reviewer,
+            "written_at": datetime.now(UTC).isoformat(),
+            "index": index_id,
+        }
+        s.commit()
+        return {"follow_up": follow_up_view(s, saved)}
+
+    items = follow_up.attempts(told, sections, explanation, reviewer, order)
+    return _ndjson(_progress(sessions, flag_id, sections, items, save))
 
 
 def _ndjson(events) -> StreamingResponse:

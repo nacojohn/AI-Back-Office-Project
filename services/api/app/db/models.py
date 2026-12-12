@@ -118,6 +118,9 @@ class Flag(Base):
     explained_index: Mapped[UUID | None] = mapped_column(
         ForeignKey("sop_indexes.id", ondelete="SET NULL")
     )
+    # The latest follow-up email draft (docs/sop-links.md, 5b): to, to_kind, subject,
+    # body, sources, model, reviewer, written_at and index (the SOP index's id).
+    follow_up: Mapped[dict | None] = mapped_column(JSON)
     # Why it was dismissed (required) or a note on confirming (optional)
     review_note: Mapped[str | None] = mapped_column(Text)
     reviewed_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))

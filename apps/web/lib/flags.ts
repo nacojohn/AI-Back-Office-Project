@@ -64,6 +64,7 @@ export type FlagDetail = FlagSummary & {
   related: FlagRecord[];
   citations: Citation[];
   explanation: Explanation | null;
+  follow_up: FollowUp | null;
   other_flags: { id: string; title: string; severity: Severity; status: FlagStatus }[];
   review_note: string | null;
   reviewed_by: string | null;
@@ -217,38 +218,53 @@ export async function reviewFlag(
 
 export type ExplainResult = { ok: true; explanation: Explanation } | { ok: false; error: string };
 
-/** What the server reports while it writes (docs/sop-links.md, 5a). */
-export type ExplainEvent =
+/** What the server reports while a model writes for a flag (docs/sop-links.md, 5a and 5b). */
+export type ProgressEvent =
   | { type: "sections"; sources: Source[] }
   | { type: "writing"; model: string | null }
   | { type: "failed"; model: string | null; message: string }
-  | { type: "done"; explanation: Explanation }
   | { type: "error"; message: string };
 
-/** The flag's explanation and next steps: the cached ones, or written now, which can
- *  take from a few seconds to a minute. Each step of the writing is passed to
- *  `onProgress` as it happens. `again` writes them anew. */
-export async function explainFlag(
-  id: string,
-  again = false,
-  onProgress: (event: ExplainEvent) => void = () => {},
-  fetchFn: typeof fetch = fetch,
-): Promise<ExplainResult> {
+export type ExplainEvent = ProgressEvent | { type: "done"; explanation: Explanation };
+
+/** A follow-up email draft (docs/sop-links.md, 5b). The app never sends it. */
+export type FollowUp = {
+  to: string;
+  to_kind: "vendor" | "colleague";
+  subject: string;
+  body: string;
+  sources: Source[];
+  model: string | null;
+  reviewer: string | null;
+  written_at: string | null;
+  current: boolean; // drafted from the active SOP index
+};
+
+export type FollowUpEvent = ProgressEvent | { type: "done"; follow_up: FollowUp };
+export type FollowUpResult = { ok: true; followUp: FollowUp } | { ok: false; error: string };
+
+/** Posts to one of a flag's writing endpoints and reads its stream of events to the
+ *  end, passing each to `onProgress`; returns the "done" event or the error. */
+async function writeForFlag<E extends { type: string }>(
+  path: string,
+  what: string,
+  onProgress: (event: E) => void,
+  fetchFn: typeof fetch,
+): Promise<{ ok: true; done: E } | { ok: false; error: string }> {
   let res: Response;
   try {
-    const query = again ? "?again=true" : "";
-    res = await fetchFn(`/api/backend/flags/${encodeURIComponent(id)}/explanation${query}`, { method: "POST" });
+    res = await fetchFn(path, { method: "POST" });
   } catch {
     return { ok: false, error: OFFLINE };
   }
-  if (!res.ok || !res.body) return { ok: false, error: await errorText(res, "Explaining the flag") };
+  if (!res.ok || !res.body) return { ok: false, error: await errorText(res, what) };
 
-  let result: ExplainResult | null = null;
+  let result: { ok: true; done: E } | { ok: false; error: string } | null = null;
   const take = (line: string) => {
     if (!line.trim()) return;
-    const event = JSON.parse(line) as ExplainEvent;
-    if (event.type === "done") result = { ok: true, explanation: event.explanation };
-    else if (event.type === "error") result = { ok: false, error: event.message };
+    const event = JSON.parse(line) as E;
+    if (event.type === "done") result = { ok: true, done: event };
+    else if (event.type === "error") result = { ok: false, error: (event as { message?: string }).message ?? "" };
     onProgress(event);
   };
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -264,9 +280,50 @@ export async function explainFlag(
     }
     take(buffered);
   } catch {
-    return { ok: false, error: "The connection dropped while the explanation was written. Try again." };
+    return { ok: false, error: "The connection dropped while it was being written. Try again." };
   }
-  return result ?? { ok: false, error: "The explanation was cut off. Try again." };
+  return result ?? { ok: false, error: "The reply was cut off. Try again." };
+}
+
+function flagPath(id: string, action: string, again: boolean): string {
+  return `/api/backend/flags/${encodeURIComponent(id)}/${action}${again ? "?again=true" : ""}`;
+}
+
+/** The flag's explanation and next steps: the cached ones, or written now, which can
+ *  take from a few seconds to a minute. Each step of the writing is passed to
+ *  `onProgress` as it happens. `again` writes them anew. */
+export async function explainFlag(
+  id: string,
+  again = false,
+  onProgress: (event: ExplainEvent) => void = () => {},
+  fetchFn: typeof fetch = fetch,
+): Promise<ExplainResult> {
+  const r = await writeForFlag<ExplainEvent>(flagPath(id, "explanation", again), "Explaining the flag", onProgress, fetchFn);
+  if (!r.ok) return r;
+  return { ok: true, explanation: (r.done as Extract<ExplainEvent, { type: "done" }>).explanation };
+}
+
+/** A follow-up email for the flag: the latest draft, or a new one (`again`). */
+export async function draftFollowUp(
+  id: string,
+  again = false,
+  onProgress: (event: FollowUpEvent) => void = () => {},
+  fetchFn: typeof fetch = fetch,
+): Promise<FollowUpResult> {
+  const r = await writeForFlag<FollowUpEvent>(flagPath(id, "follow-up", again), "Drafting the email", onProgress, fetchFn);
+  if (!r.ok) return r;
+  return { ok: true, followUp: (r.done as Extract<FollowUpEvent, { type: "done" }>).follow_up };
+}
+
+/** "mailto:" with the subject and body filled in, for the person's own email app. The
+ *  vendor's address isn't in the app, so "to" is left for them to fill in. */
+export function mailtoHref(email: Pick<FollowUp, "subject" | "body">): string {
+  return `mailto:?subject=${encodeURIComponent(email.subject)}&body=${encodeURIComponent(email.body)}`;
+}
+
+/** What "Copy" puts on the clipboard. */
+export function emailText(email: Pick<FollowUp, "to" | "subject" | "body">): string {
+  return `To: ${email.to}\nSubject: ${email.subject}\n\n${email.body}`;
 }
 
 /** The writer's name for people: "Claude Haiku", "Gemini Flash", or the model id. */

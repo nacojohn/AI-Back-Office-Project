@@ -1,7 +1,7 @@
 [project]
 name = "back-office-eval"
 version = "0.1.0"
-description = "Scores the SOP assistant against the test set (docs/assistant.md, Scoring (4f))"
+description = "Scores the SOP assistant (docs/assistant.md, 4f) and checks the flag explanations (docs/sop-links.md, 5c)"
 requires-python = ">=3.12"
 dependencies = [
     "httpx>=0.28",

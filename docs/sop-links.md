@@ -7,8 +7,8 @@ Phase 5: each flag explains, in plain English, what was found and which SOP sect
 | Batch | Delivers |
 | --- | --- |
 | 5a. Explanation and next steps | On first opening a flag, the answer model writes the explanation, citing the flag's SOP section, and "What should I do?", 2 to 6 steps each citing its section. Checked, then cached on the flag |
-| 5b. Follow-up email | "Draft follow-up email" on the flag: recipient, subject and body from the flag and the SOPs, to copy. Never sent |
-| 5c. Every flag type | One flag of each of the 11 types explained on dev, every explanation citing its type's section; the results here |
+| 5b. Follow-up email | "Draft follow-up email" on the flag: recipient, subject and body from the flag and the SOPs, to copy or open in the email app. Never sent |
+| 5c. Every flag type | `flageval` in tools/eval: one flag of each of the 11 types explained (and its email drafted) through the running API and checked; the results here |
 
 ## Sections sent
 
@@ -52,3 +52,29 @@ Each check has a hand-set list of SOP sections for its next steps in `app/detect
 - **Gemini's free tier allows 20 generations a day** for `gemini-3.6-flash`, and that day's were used up. Retries waited up to 60 seconds 4 times even when Gemini asked for a wait of 9 hours, so a request hung for 4 minutes before the backup answered. Google calls now give up at once when the wait asked for is over the 60-second cap. With 20 a day, caching each explanation matters, and Claude Haiku is the practical writer.
 
 **Status:** 5a is done. One flag of each of the 11 types was explained on dev by Claude Haiku, in 4 to 9 seconds each, and every explanation cites its type's section. The panel builds and its tests pass, but has not yet been clicked through in a browser.
+
+## Follow-up email (5b)
+
+- **"Draft follow-up email"** on the flag card (`POST /flags/{id}/follow-up`, any signed-in user) drafts the one email the SOP steps for the flag call for first: to the vendor (for example to ask for a credit memo) or to the colleague named in the key roles who has to act or answer (the Controller, the budget owner, the approver). The model chooses, from the same sections and facts as the explanation, plus the explanation when there is one and the reviewer's name to sign with.
+- **Never sent.** The card shows the recipient, subject and body with **Copy** (recipient, subject and body as text) and **Open in email app** (a `mailto:` link with the subject and body; the vendor's address isn't in the app, so the person fills in "To").
+- **Checked:** a recipient, a subject, a body under 3,000 characters, and at least one cited section that was sent. An email to a vendor that names an SOP code (FIN-03 and the like) is refused: vendors aren't told about internal policies, approvers or the app. A refused draft goes to the backup model.
+- **Progress** streams as for the explanation (`sections`, `writing`, `failed`, `done` with `follow_up`, or `error`), shown in the same progress card (`components/ai-progress.tsx`).
+- **Saved:** the latest draft is kept on the flag (`flags.follow_up`, migration 0011) and shown when the flag is opened; "Draft again" writes a new one. A draft from an older SOP index is written again when asked for.
+- **Code:** `app/rag/follow_up.py` (prompt, schema, check), `tries` in `app/rag/explain.py` (the model order and progress, shared), `POST /flags/{id}/follow-up` in `app/routers/flags.py`; tests in `tests/test_follow_up.py`. Web: `components/follow-up-email.tsx`, `draftFollowUp`, `mailtoHref` and `emailText` in `lib/flags.ts`.
+
+## Every flag type (5c)
+
+`tools/eval` has a second command, `flageval`, that checks the explanations and emails through the running API (as an Admin, like `sopeval`):
+
+```
+uv run python -m flageval [--again] [--email] [--only duplicate_payment,round_amount]
+```
+
+- It takes one flag of each check, the first as the inbox lists them (open before reviewed), explains it (cached ones are read back unless `--again`) and, with `--email`, drafts its follow-up email.
+- **Checks:** the explanation cites at least one of the sections the flag breaks; every step cites a section that was sent; an email follows at least one section, and an email to a vendor holds no SOP code. It exits 1 when any type fails.
+- **Report:** `tools/eval/reports/<time>-flags.md` (a table, then every explanation, step and email for a person to read) and `.json`.
+- Tests in `tools/eval/tests/test_flageval.py` (fake API).
+
+**First run (dev, 2026-12-11, Claude Haiku, `--again --email`):** 11 of 11 types pass. Every explanation cites its type's section; the explanations took 4 to 8 seconds each and the run 270 seconds for 22 writings. Every email went to a colleague, which the SOPs support: for a duplicate already paid, FIN-03 §3 says to tell the Controller first, and the vendor is contacted by Luis Ortega. Reading the drafts found one repeated mistake: a duplicate card expense and a payment with no bill were said to be "held from the payment run", though FIN-10 §6 holds back only unpaid bills with an open High flag. Both prompts now say so, and the two types written again no longer claim it. The run used an Admin id that isn't a real user, so its emails are signed without a name.
+
+**Status:** 5b and 5c are done, and with them Phase 5: every flag type has an explanation that cites its SOP section, next steps, and a follow-up email. The email card builds and its tests pass, but has not yet been clicked through in a browser.
