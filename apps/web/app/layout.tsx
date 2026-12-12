@@ -11,7 +11,7 @@ const spaceGrotesk = Space_Grotesk({
 
 export const metadata: Metadata = {
   title: "AI Back Office",
-  description: "Every QuickBooks transaction, checked against our own SOPs.",
+  description: "AI-powered transaction monitoring, grounded in our own SOPs.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

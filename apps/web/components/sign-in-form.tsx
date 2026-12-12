@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useActionState } from "react";
 
 import { signInAction, type FormState } from "@/app/actions/auth";
-import { AuthField, FormError } from "@/components/auth-shell";
+import { AuthField, FormError, SupportEmailLink } from "@/components/auth-shell";
 
 export function SignInForm({ controller }: { controller: string }) {
   const [state, action, pending] = useActionState<FormState, FormData>(signInAction, {});
@@ -28,7 +28,12 @@ export function SignInForm({ controller }: { controller: string }) {
         type="password"
         autoComplete="current-password"
         required
-        hint={`Forgot your password? Ask the Controller, ${controller}, to reset it.`}
+        hint={
+          <>
+            Forgot your password? Ask the Controller, {controller}, or email <SupportEmailLink /> for
+            a reset.
+          </>
+        }
       />
       <button type="submit" disabled={pending} className="btn-primary h-12 text-[15px] disabled:opacity-60">
         {pending ? "Signing in..." : "Sign in"}
