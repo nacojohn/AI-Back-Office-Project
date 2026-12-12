@@ -17,7 +17,7 @@ Last updated: Dec 11, 2026
 | 3. Module 1: detection | Done ([detection.md](detection.md)): rule checks and the scan, statistics (z-score, Isolation Forest), flags inbox (confirm, dismiss, reopen; SOP sections quoted from the index; Overview on real data), accuracy report on the Upload page. Months 13 to 18 on dev: recall 44 of 44, precision 97.8% (one spike on an overrun row), 13 of 13 decoys left alone | `dev` |
 | 4. Module 2: assistant | Done ([assistant.md](assistant.md)): test set, index (19 SOPs, 112 sections on dev), cited answers with Gemini Flash or Claude Haiku, onboarding checklist, encoder setting (Gemini or OpenAI), scoring: on the Gemini index 31 of 31 sections found and cited, 9 of 9 unanswerable refused, 28 of 31 answers correct | `dev` |
 | 5. SOPs linked to flags | Done ([sop-links.md](sop-links.md)): explanation and "What should I do?" written on first opening and cached, with streamed progress; follow-up email to copy or open in the email app, never sent; `flageval` checks one flag of each type: 11 of 11 explanations cite their SOP section, with emails | `dev` |
-| 6. Event checks and deploy | Not started | |
+| 6. Event checks and deploy | In progress: deployed by hand ([infra/README.md](../infra/README.md)), web on Vercel, API on Cloud Run (us-east4) with Secret Manager, on the Neon `dev` branch. Still to do: the upload test on Cloud Run, webhooks, in-app alerts, cold-start decision | `main` · 9ecfdf7 |
 
 ## Phases
 
@@ -79,7 +79,8 @@ Each finished phase or batch has automated tests for its "done when" condition.
 | Repo shape | One repo: `apps/web` (npm workspace) and `services/api` | One place for the schema, CI and docs |
 | Schema owner | Alembic in `services/api`; Next.js never runs migrations | Two tools must not fight over the database |
 | Cloud Run jobs | Same image as the service, `python -m app.jobs <kind>` | One Dockerfile for the service and every job |
-| Databases | Neon project `weathered-dawn-56655481`: branch `dev` for local work, `production` for deploys | No local Postgres needed; pgvector included; branches can be reset |
+| Databases | Neon project `weathered-dawn-56655481`: branch `dev` for local work and for the deployed app; `production` unused | No local Postgres needed; pgvector included. The demo keeps one copy of its data, QuickBooks connection and SOP index; the cost is that local runs change what the deployed app shows, and `dev` must not be reset |
+| Deploys | By hand: `gcloud run deploy --source` for the API, Vercel's GitHub integration (`main`) for the web; no CI/CD for the API | A demo with one person releasing; steps in [infra/README.md](../infra/README.md) |
 | Login | Built in Next.js; Neon over HTTP (`@neondatabase/serverless`); argon2id (`@node-rs/argon2`) | ROADMAP.md puts sessions in Next.js; both libraries run on Vercel and on this Windows machine |
 | QuickBooks tokens | Fernet-encrypted in one `qbo_connection` row (`QBO_TOKEN_KEY`); OAuth state in a Next.js cookie | The refresh token rotates and must be saved by whichever process refreshes; Next.js owns the browser, FastAPI owns Intuit |
 | Upload on Cloud Run | Background task in the service; upload again if it stops. Test one upload in Phase 6; if it crawls, upload from a local server or turn on CPU always allocated for demo days ([upload.md](upload.md)) | Demo with one Admin; uploads are rare and safe to repeat (rows already in QuickBooks are skipped); keeps $0 and the file unstored |
@@ -98,6 +99,8 @@ Each finished phase or batch has automated tests for its "done when" condition.
   checks them against the test data instead of writing them; three were edited
   to match (assistant.md).
 - The database cache sync moved from Phase 3 into Phase 2 (batch 2f).
+- The deployed app uses the Neon `dev` branch, not `production`, so the demo's
+  data and connections exist once (Phase 6).
 
 ## Repo layout
 

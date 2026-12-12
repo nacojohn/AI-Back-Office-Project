@@ -1,0 +1,12 @@
+# Files gcloud leaves out of the source upload for `gcloud run deploy --source`.
+# Keep secrets and local state out of the Cloud Build bucket.
+.gcloudignore
+.git
+.env
+.env.*
+secrets/
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+tests/

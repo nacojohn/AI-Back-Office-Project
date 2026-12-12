@@ -21,7 +21,8 @@
 - Flag explanation check (in `tools/eval`, same needs): `uv run python -m flageval [--again] [--email] [--only duplicate_payment,...]`; exits 1 if any flag type fails (docs/sop-links.md, 5c)
 
 ## Databases
-- Neon project `weathered-dawn-56655481`: branch `dev` for local work, `production` (default) for deploys
+- Neon project `weathered-dawn-56655481`: branch `dev` for local work **and the deployed app** (shared; never reset it). `production` is unused
+- Deployed (infra/README.md): web https://ai-back-office-project.vercel.app (Vercel, from `main`); API Cloud Run `back-office-api` in `us-east4`, project `ai-back-office-517504`, deployed by hand with `gcloud run deploy --source`
 - `apps/web/.env` uses the pooled URL; `services/api/.env` uses the direct URL with `postgresql+pg8000://` locally (psycopg is blocked by Windows Smart App Control on this machine)
 
 ## Auth
