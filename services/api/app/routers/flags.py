@@ -70,7 +70,7 @@ def summary(flag: Flag) -> dict:
     }
 
 
-def _order(flag: Flag) -> tuple:
+def inbox_order(flag: Flag) -> tuple:
     """High first, then the newest transaction."""
     day = (flag.details or {}).get("date") or ""
     return (SEVERITY_ORDER.get(flag.severity, 9), _neg(day), str(flag.id))
@@ -98,7 +98,7 @@ def list_flags(
     query = select(Flag).where(Flag.status == status_)
     if severity:
         query = query.where(Flag.severity == severity)
-    flags = sorted(db.scalars(query), key=_order)
+    flags = sorted(db.scalars(query), key=inbox_order)
     start = (page - 1) * page_size
     return {
         "items": [summary(f) for f in flags[start : start + page_size]],

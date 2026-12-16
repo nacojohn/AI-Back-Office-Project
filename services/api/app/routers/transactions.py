@@ -29,7 +29,7 @@ def _open_flag():
     )
 
 
-def _like(q: str) -> str:
+def like_pattern(q: str) -> str:
     escaped = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     return f"%{escaped}%"
 
@@ -50,7 +50,7 @@ def list_transactions(
     if type:
         where.append(T.qbo_type == QBO_TYPE[type])
     if q and q.strip():
-        pattern = _like(q.strip())
+        pattern = like_pattern(q.strip())
         where.append(
             or_(
                 T.party_name.ilike(pattern, escape="\\"),
@@ -74,7 +74,7 @@ def list_transactions(
         .limit(page_size)
     ).all()
     refs = _linked_refs(db, rows)
-    flags = _flags(db, rows)
+    flags = open_flags_of(db, rows)
     return {
         "items": [_item(r, refs, flags) for r in rows],
         "total": total,
@@ -96,7 +96,7 @@ def _linked_refs(db: Session, rows: list[T]) -> dict[tuple[str, str], str]:
     return {(t, i): d for t, i, d in found if d}
 
 
-def _flags(db: Session, rows: list[T]) -> dict[tuple[str, str], list[dict]]:
+def open_flags_of(db: Session, rows: list[T]) -> dict[tuple[str, str], list[dict]]:
     keys = {(r.qbo_type, r.qbo_id) for r in rows}
     if not keys:
         return {}
