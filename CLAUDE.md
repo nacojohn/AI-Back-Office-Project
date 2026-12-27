@@ -5,6 +5,7 @@
 - SOPs linked to flags (Phase 5): `docs/sop-links.md`
 - Test-data generator (Phase 2): `docs/generator.md`. Its people, approval, budget and payroll rules must match the SOPs in Drive ("AI Project Demo Docs / SOPs")
 - SOP and onboarding assistant (Phase 4): `docs/assistant.md`. Test set: Google Sheet "SOP Assistant Test Set"
+- MCP server (read-only, for Claude Desktop): `docs/mcp.md`, code in `services/api/mcp_server/`
 - Screen designs: Claude Design artifact "AI Back Office screens and flows" (slug 1e8828a3-8e9b-4efe-91b9-c4be54892253), screens 1-7 plus a user flow
 
 ## Layout
@@ -18,6 +19,7 @@
 - API (in `services/api`): `uv run uvicorn app.main:app --reload --port 8080`, `uv run pytest`, `uv run ruff check .`, `uv run ruff format .`, `uv run alembic upgrade head`
 - Test data (in `tools/generator`, its own uv project): `uv run python -m generator [--seed 42] [--out output]`, `uv run pytest` (`GENERATOR_SEED` picks another seed), `uv run ruff check .`
 - Assistant scoring (in `tools/eval`, its own uv project; needs the API running on port 8080, reads keys from `services/api/.env`): `uv run python -m sopeval [--judge gemini|claude] [--only Q01,Q05]`, `uv run pytest`. Reports go to `tools/eval/reports/` (git-ignored)
+- MCP server (in `services/api`): `uv run python -m mcp_server` (stdio), `uv run mcp dev mcp_server/server.py` (Inspector); needs `DATABASE_URL_READONLY` (read-only role, docs/mcp.md)
 - Flag explanation check (in `tools/eval`, same needs): `uv run python -m flageval [--again] [--email] [--only duplicate_payment,...]`; exits 1 if any flag type fails (docs/sop-links.md, 5c)
 
 ## Databases
