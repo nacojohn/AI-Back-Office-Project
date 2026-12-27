@@ -10,7 +10,6 @@ export default function SignUpPage() {
         <h1 className="font-display text-[28px] font-semibold leading-9">Create your account</h1>
         <p className="text-[15px] leading-[22px] text-muted">
           You need an invite code from the Controller, {company.controller}. Contact him to request one.
-          <SupportEmailLink />.
         </p>
       </div>
       <SignUpForm minPasswordLength={PASSWORD_MIN_LENGTH} />
