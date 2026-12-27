@@ -30,8 +30,7 @@ export function SignInForm({ controller }: { controller: string }) {
         required
         hint={
           <>
-            Forgot your password? Ask the Controller, {controller}, or email <SupportEmailLink /> for
-            a reset.
+            Forgot your password? Ask the Controller, {controller}, Contact him to request a reset.
           </>
         }
       />
